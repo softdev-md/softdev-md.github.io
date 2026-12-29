@@ -1,0 +1,41 @@
+/* Icons, number fields and the docking layout. The colours are the variables of the application. */
+* { scrollbar-width: thin; scrollbar-color: #47474d transparent; }
+
+.glyph { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.14em; }
+
+.scrub { color: var(--ms-value); cursor: ew-resize; touch-action: none; user-select: none; font-variant-numeric: tabular-nums; border-radius: 3px; padding: 1px 3px; white-space: nowrap; }
+.scrub i { color: var(--ms-text-3); font-style: normal; font-size: .88em; margin-left: 1px; }
+.scrub:hover { background: var(--ms-hover); }
+.scrub:focus-visible { outline: 1px solid var(--ms-accent); }
+.scrub.is-disabled { color: var(--ms-text-3); cursor: default; }
+.scrub-input { width: 72px; height: 20px; font: inherit; color: var(--ms-text); background: var(--ms-field); border: 1px solid var(--ms-accent); border-radius: 3px; padding: 0 4px; outline: 0; }
+
+.dock { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--ms-gap); }
+.dock.is-dragging { cursor: grabbing; user-select: none; }
+.dock-frame { position: absolute; padding: 2px; pointer-events: none; }
+.dock-frame::before { content: ""; position: absolute; inset: 2px; background: var(--ms-panel); border-radius: 4px; }
+.dock-pane { position: absolute; padding: 30px 2px 2px; pointer-events: none; min-width: 0; }
+.dock-pane > * { pointer-events: auto; height: 100%; overflow: hidden; border-radius: 0 0 4px 4px; }
+.dock-frame[hidden], .dock-pane[hidden] { display: none; }
+.dock-tabs { position: relative; display: flex; height: 28px; pointer-events: auto; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--ms-line); }
+.dock-tabs::-webkit-scrollbar { display: none; }
+.dock-tab { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 12px; color: var(--ms-text-3); white-space: nowrap; cursor: default; touch-action: none; user-select: none; outline-offset: -2px; }
+.dock-tab:hover { color: var(--ms-text-2); }
+.dock-tab.is-active { color: var(--ms-text); }
+.dock-tab.is-active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: var(--ms-accent); border-radius: 2px 2px 0 0; }
+.dock-tab .dock-close { display: grid; place-items: center; width: 16px; height: 16px; margin-right: -5px; padding: 0; color: inherit; background: none; border: 0; border-radius: 3px; opacity: 0; font-size: 11px; cursor: pointer; }
+.dock-tab:hover .dock-close, .dock-close:focus-visible { opacity: 1; }
+.dock-close:hover { background: var(--ms-hover); color: var(--ms-text); }
+.dock-splitter { position: absolute; z-index: 5; touch-action: none; }
+.dock-splitter.is-row { width: 8px; margin-left: -4px; cursor: col-resize; }
+.dock-splitter.is-column { height: 8px; margin-top: -4px; cursor: row-resize; }
+.dock-splitter:hover::after, .dock-splitter:active::after { content: ""; position: absolute; inset: 3px; background: var(--ms-accent); border-radius: 2px; }
+.dock-drop { position: absolute; z-index: 20; pointer-events: none; background: color-mix(in srgb, var(--ms-accent) 26%, transparent); border: 2px solid var(--ms-accent); border-radius: 6px; transition: all .12s; }
+@media (prefers-reduced-motion: reduce) { .dock-drop { transition: none; } }
+
+/* One of a few choices */
+.choice-bar { display: flex; gap: 2px; max-width: 100%; padding: 2px; background: var(--ms-field); border-radius: 5px; }
+.choice-bar button { flex: 1 1 auto; min-width: 0; padding: 2px 9px; overflow: hidden; color: var(--ms-text-2); background: none; border: 0; border-radius: 3px; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.choice-bar button:hover:not(:disabled) { color: var(--ms-text); }
+.choice-bar button.is-on { color: var(--ms-text); background: var(--ms-raised); }
+.choice-bar button:disabled { opacity: .5; cursor: default; }
