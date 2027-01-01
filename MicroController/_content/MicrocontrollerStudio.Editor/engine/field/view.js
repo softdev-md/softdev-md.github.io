@@ -2,13 +2,14 @@
 import { quantity } from '../units.js';
 import { GRIPPER } from './world.js';
 import { RADIAN, WALL, awayFrom, bodyOf, cornersOf, curveOf, placeOf, simplified, wallBox } from './shapes.js';
+import { colors } from '../theme.js';
 
 const FLOOR = '#dfddd6', MARKS = '#cbc8bf', INK = '#17181b', WALLS = '#7b5a44', BOXES = '#c58a4e', THINGS = { box: '#4f9d69', can: '#8f9bb3', ball: '#e8743b' }, CHOSEN = '#2f7bff', TRAIL = '#ff7a1ab0';
 /** What the tool puts on the field until the person makes something else. */
 const THING = { kind: 'box', width: 8, height: 8, angle: 0, mass: 100 };
 const CLICK = 4, STEP = 5, MOST = 30, WHEEL = 2.6;
 /** The half sizes of the things on the robot, in centimetres: along it and across it. */
-const SIZES = { 'hc-sr04': [1, 2.25], 'line-sensor': [.9, .8], mpu6050: [1, .8], gripper: [1.5, 2.2] };
+const SIZES = { 'hc-sr04': [1, 2.25], 'line-sensor': [.9, .8], vl53l0x: [.6, .9], lidar: [3.6, 3.6], mpu6050: [1, .8], icm20948: [1, .8], gripper: [1.5, 2.2] };
 
 const isInside = (x, y, { x: cx, y: cy, width, height, angle = 0 }, more = 0) => { const c = Math.cos(angle * RADIAN), s = Math.sin(angle * RADIAN), dx = x - cx, dy = y - cy; return Math.abs(dx * c + dy * s) <= width / 2 + more && Math.abs(dy * c - dx * s) <= height / 2 + more; };
 /** How far points may go along one side so that all of them stay on the field. */
@@ -204,7 +205,7 @@ export class FieldView {
 
     draw() {
         if (!this.isDirty || !this.#width) return; this.isDirty = false;
-        const { context: c, scale, field } = this, ratio = this.#ratio; c.setTransform(ratio, 0, 0, ratio, 0, 0); c.fillStyle = '#1b1c20'; c.fillRect(0, 0, this.#width, this.#height); if (!field) return;
+        const { context: c, scale, field } = this, ratio = this.#ratio; c.setTransform(ratio, 0, 0, ratio, 0, 0); c.fillStyle = colors.stage; c.fillRect(0, 0, this.#width, this.#height); if (!field) return;
         c.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * this.x, ratio * this.y); drawFloor(c, field, scale);
         const live = this.host.live(), trail = this.host.trail(), chosen = (kind, id) => same(this.chosen, { kind, id }) || same(this.#hover, { kind, id });
         c.save(); c.beginPath(); c.rect(0, 0, field.width, field.height); c.clip();
@@ -215,7 +216,7 @@ export class FieldView {
         for (const [i, wall] of field.walls.entries()) drawSolid(c, cornersOf(wallBox(wall)), WALLS, chosen('wall', i), scale);
         const lifted = new Set(Object.values(live?.grips ?? {}).filter(grip => grip.isLifted).map(grip => grip.held));
         for (const [i, thing] of field.things.entries()) { const now = this.#thingAt(i); if (Math.hypot(now.x - thing.x, now.y - thing.y) > 1) { c.globalAlpha = .2; drawThing(c, thing, false, scale); c.globalAlpha = 1; } if (!lifted.has(i)) drawThing(c, now, chosen('thing', i), scale); }
-        if (live) { c.globalAlpha = .25; drawRobot(c, field, field.robot, this.host, null, null, scale); c.globalAlpha = 1; for (const mount of field.mounts) if (this.host.typeOf(mount.part) === 'hc-sr04') this.#beam(c, live, mount); }
+        if (live) { c.globalAlpha = .25; drawRobot(c, field, field.robot, this.host, null, null, scale); c.globalAlpha = 1; for (const mount of field.mounts) if (['hc-sr04', 'vl53l0x'].includes(this.host.typeOf(mount.part))) this.#beam(c, live, mount); }
         drawRobot(c, field, this.#pose, this.host, live, this.chosen, scale); if (chosen('robot', null)) { path(c, cornersOf(bodyOf(field.robot, this.#pose)), true); c.strokeStyle = CHOSEN; c.lineWidth = 2 / scale; c.stroke(); }
         // What is lifted is above the robot, a little nearer to the eye.
         for (const i of lifted) { const thing = i >= 0 && this.#thingAt(i); if (!thing) continue; c.save(); c.shadowColor = '#000000a0'; c.shadowBlur = 10; c.shadowOffsetY = 5; drawThing(c, { ...thing, width: thing.width * 1.08, height: thing.height * 1.08 }, chosen('thing', i), scale); c.restore(); }
@@ -262,6 +263,8 @@ function drawRobot(c, field, pose, host, live, chosen, scale) {
     for (const mount of sensors) {
         const type = host.typeOf(mount.part), [w, h] = SIZES[type]; c.save(); c.translate(mount.x, mount.y); c.rotate((mount.angle + (live?.turns[mount.part] ?? 0)) * RADIAN);
         if (type === 'hc-sr04') { c.fillStyle = '#157a5a'; box(-.4, 0, w * 1.2, h * 2, .3); c.fill(); mark(mount); c.fillStyle = '#c9cdd3'; for (const y of [-1.2, 1.2]) { box(.5, y, 1, 1.6, .2); c.fill(); } }
+        else if (type === 'vl53l0x') { c.fillStyle = '#4b2a86'; box(0, 0, w * 2, h * 2, .2); c.fill(); mark(mount); c.fillStyle = '#17181b'; box(.3, 0, .5, 1, .1); c.fill(); }
+        else if (type === 'lidar') { c.fillStyle = '#2b2e34'; c.beginPath(); c.arc(0, 0, w, 0, Math.PI * 2); c.fill(); mark(mount); c.fillStyle = '#5b616c'; c.beginPath(); c.arc(0, 0, w * .6, 0, Math.PI * 2); c.fill(); c.fillStyle = '#ff4d43'; box(w * .5, 0, .6, .6, .1); c.fill(); }
         else if (type === 'line-sensor') { const reading = live?.readings[mount.part]; c.fillStyle = '#101114'; box(0, 0, w * 2, h * 2, .25); c.fill(); mark(mount); c.fillStyle = reading === undefined ? '#6b6e78' : reading < 45 ? '#ff4d43' : '#4cc38a'; c.beginPath(); c.arc(0, 0, .42, 0, Math.PI * 2); c.fill(); }
         else if (type === 'gripper') {
             const grip = live?.grips[mount.part], { jaw, thick, base } = GRIPPER, half = (grip?.gap ?? host.propertyOf(mount.part, 'opening') ?? 10) / 2, end = base[0] / 2 + jaw; c.strokeStyle = '#3d424b'; c.lineWidth = 1; c.lineCap = 'round'; for (const side of [-1, 1]) { c.beginPath(); c.moveTo(.4, side * 1.2); c.lineTo(3, side * (half + thick / 2)); c.stroke(); }

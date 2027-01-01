@@ -1,6 +1,6 @@
 // Finds the ways of the wires around the parts: the cheapest way over the grid, where bends, crossings and
 // running along another wire cost more than the length.
-import { GRID, boundsOf, simplify, snap, toCanvas } from './geometry.js';
+import { GRID, boundsOf, simplify, snap, toCanvas, toPart } from './geometry.js';
 
 const MARGIN = 14, LIMIT = 90000, BODY = 60, NEAR = 1.2, BEND = 4, ALONG = 14, SAME = .4, CROSS = 1.5, HOLE = 2.4, TAKEN = 12, BOARD = 1.05;
 const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
@@ -48,9 +48,11 @@ export function routeAll(wires, parts) {
         const box = boundsOf(part, descriptor); for (let y = Math.ceil(box.top / GRID) - top; y <= Math.floor(box.bottom / GRID) - top; y++) for (let x = Math.ceil(box.left / GRID) - left; x <= Math.floor(box.right / GRID) - left; x++) price[y * width + x] = BOARD;
         for (const pin of descriptor.pins) { const [x, y] = toCanvas(part, descriptor, pin.x, pin.y); price[(Math.round(y / GRID) - top) * width + Math.round(x / GRID) - left] = HOLE; }
     }
-    for (const box of boxes.filter((_, i) => !parts[i].descriptor.isBreadboard)) {
+    for (const [i, box] of boxes.entries()) {
+        const { part, descriptor } = parts[i], isAslant = part.rotation % 90 !== 0; if (descriptor.isBreadboard) continue;
+        const isIn = (x, y) => { const [px, py] = toPart(part, descriptor, (x + left) * GRID, (y + top) * GRID); return px >= 0 && py >= 0 && px <= descriptor.width && py <= descriptor.height; };
         const x0 = Math.ceil(box.left / GRID) - left, x1 = Math.floor(box.right / GRID) - left, y0 = Math.ceil(box.top / GRID) - top, y1 = Math.floor(box.bottom / GRID) - top;
-        for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) { const at = y * width + x, isInside = x >= x0 && x <= x1 && y >= y0 && y <= y1; price[at] = Math.max(price[at], isInside ? BODY : 1 + NEAR); if (isInside) isBody[at] = 1; }
+        for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) { const at = y * width + x, isInside = isAslant ? isIn(x, y) : x >= x0 && x <= x1 && y >= y0 && y <= y1; price[at] = Math.max(price[at], isInside ? BODY : 1 + NEAR); if (isInside) isBody[at] = 1; }
     }
     const cell = ([x, y]) => (Math.round(y / GRID) - top) * width + Math.round(x / GRID) - left;
     const pointOf = at => [(at % width + left) * GRID, (Math.floor(at / width) + top) * GRID];

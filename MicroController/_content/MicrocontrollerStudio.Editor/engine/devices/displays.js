@@ -134,10 +134,11 @@ export class Lcd extends BusDevice {
 
 const RESET_TIME = 50e3, ONE = 580;
 
-/** Eight WS2812B lights in a chain. */
+/** WS2812B lights in a chain: a strip, a ring or a matrix. */
 export class NeoPixel {
-    #count = 8; #bits = 0; #value = 0; #index = 0; #rise = 0; #fall = 0; #isHigh = false;
+    #count; #bits = 0; #value = 0; #index = 0; #rise = 0; #fall = 0; #isHigh = false;
     constructor(io) {
+        const { count = 8, columns, rows } = io.properties; this.#count = columns ? Math.min(256, columns * rows) : Number(count);
         this.io = io; this.power = io.power('VCC', 'GND', 3.5); this.output = io.output('DOUT', 'VCC', 'GND');
         this.next = new Array(this.#count).fill(0); this.shown = [...this.next]; this.order = 0;
         io.watchLevel('DIN', 'VCC', 'GND', isHigh => this.#change(isHigh));
@@ -167,4 +168,30 @@ export class NeoPixel {
         else if (!this.#isHigh && this.io.now - this.#fall > RESET_TIME) this.#latch();
         return { colors: [...this.shown] };
     }
+}
+
+/** The TM1637 with four digits: two wires, but not the I2C, because there are no addresses and the lowest bit goes first. */
+export class FourDigits {
+    #isClock = true; #isData = true; #bits = null; #value = 0; #isFirst = false; #isHolding = false; #place = 0; #isFixed = false; #mode = null;
+    constructor(io) {
+        this.io = io; this.power = io.power('VCC', 'GND', 3); for (const pin of ['CLK', 'DIO']) io.resistor(pin, 'VCC', 10000); this.wire = io.output('DIO', 'VCC', 'GND'); this.memory = new Uint8Array(6); this.level = 0; this.isOn = false;
+        io.watchLevel('CLK', 'VCC', 'GND', isHigh => this.#clock(isHigh), .5); io.watchLevel('DIO', 'VCC', 'GND', isHigh => this.#data(isHigh), .5);
+    }
+    #data(isHigh) {
+        const was = this.#isData; this.#isData = isHigh; if (this.#isHolding || was === isHigh || !this.#isClock || !this.power.isOn) return;
+        if (!isHigh) { this.#bits = 0; this.#value = 0; this.#isFirst = true; } else this.#bits = null;
+    }
+    #clock(isHigh) {
+        this.#isClock = isHigh; if (this.#bits === null || !this.power.isOn) return;
+        if (isHigh) { if (this.#bits < 8) this.#value |= (this.#isData ? 1 : 0) << this.#bits; this.#bits++; return; }
+        // After eight bits the chip pulls the data wire down for one clock.
+        if (this.#bits === 8) { this.#isHolding = true; this.wire.set(false); this.#take(this.#value); }
+        else if (this.#bits === 9) { this.wire.set(null); this.#isHolding = false; this.#bits = 0; this.#value = 0; }
+    }
+    #take(byte) {
+        if (!this.#isFirst) { if (this.#mode === 'data') { if (this.#place < 6) this.memory[this.#place] = byte; if (!this.#isFixed) this.#place++; } return; }
+        this.#isFirst = false; const kind = byte >> 6; this.#mode = null;
+        if (kind === 1) this.#isFixed = (byte & 4) !== 0; else if (kind === 3) { this.#place = byte & 7; this.#mode = 'data'; } else if (kind === 2) { this.isOn = (byte & 8) !== 0; this.level = byte & 7; }
+    }
+    frame() { const isOn = this.power.isOn && this.isOn; if (!this.power.isOn) { this.memory.fill(0); this.isOn = false; } return { digits: isOn ? [...this.memory.slice(0, 4)] : [0, 0, 0, 0], light: isOn ? [.35, .5, .62, .72, .8, .87, .94, 1][this.level] : 0 }; }
 }

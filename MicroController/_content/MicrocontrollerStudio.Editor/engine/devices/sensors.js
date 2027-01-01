@@ -1,5 +1,6 @@
 // Sensors. What they measure is set by the live properties of the part, or by the field when the sensor is on the robot.
 import { BusDevice } from './displays.js';
+import { feltBy } from './felt.js';
 
 const US = 1e3, MS = 1e6;
 /** Farther than this the rangefinder hears nothing, and its echo ends after 38 ms. */
@@ -71,9 +72,9 @@ export class MotionTracker extends BusDevice {
     }
     read() { const value = this.registers[this.pointer ?? 0]; this.pointer = (this.pointer ?? 0) + 1 & 127; return value; }
     #measure() {
-        const { registers } = this, { properties, world } = this.io, felt = world?.motion;
+        const { registers } = this, { properties, world, walker } = this.io, felt = world?.motion;
         if (registers[0x6b] & 64) return;
-        const p = felt ? { ...properties, accelerationX: properties.accelerationX + felt.forward, accelerationY: properties.accelerationY + felt.left, rotationZ: properties.rotationZ + felt.turn } : properties;
+        const p = walker ? { ...properties, ...feltBy(walker) } : felt ? { ...properties, accelerationX: properties.accelerationX + felt.forward, accelerationY: properties.accelerationY + felt.left, rotationZ: properties.rotationZ + felt.turn } : properties;
         const put = (at, value) => { const whole = Math.max(-32768, Math.min(32767, Math.round(value))); registers[at] = whole >> 8 & 255; registers[at + 1] = whole & 255; };
         const force = 16384 >> (registers[0x1c] >> 3 & 3), turn = 131 / 2 ** (registers[0x1b] >> 3 & 3);
         ['X', 'Y', 'Z'].forEach((axis, i) => { put(0x3b + i * 2, p[`acceleration${axis}`] * force); put(0x43 + i * 2, p[`rotation${axis}`] * turn); });
@@ -95,4 +96,52 @@ export class LineSensor {
         io.set(this.analog, 1 / 1000, volts * (0.94 - 0.9 * this.#reflection / 100)); this.digital.set(!this.#isWhite);
     }
     frame() { return { isWhite: this.power.isOn && this.#isWhite }; }
+}
+
+/** A fork in the soil: wet soil leads the current, so the analog output goes down. */
+export class SoilSensor {
+    constructor(io) { this.io = io; this.power = io.power('VCC', 'GND', 3); this.analog = io.branch('AO', 'GND'); this.digital = io.output('DO', 'VCC', 'GND'); io.watch('VCC', () => this.change()); }
+    start() { this.change(); }
+    change() {
+        const { io } = this, { moisture, threshold } = io.properties, volts = io.volts('VCC') - io.volts('GND');
+        if (!this.power.isOn) { this.digital.set(null); io.set(this.analog, 0); return; }
+        io.set(this.analog, 1 / 1000, volts * (.98 - .68 * (moisture / 100) ** .7)); this.digital.set(moisture < threshold);
+    }
+    frame() { return { isWet: this.power.isOn && this.io.properties.moisture >= this.io.properties.threshold }; }
+}
+
+/** A magnet comes near: closer than the first distance the sensor turns on, farther than the second one it turns off. */
+class Nearness {
+    isOn = false;
+    constructor(near, far) { this.near = near; this.far = far; }
+    look(distance) { if (distance <= this.near) this.isOn = true; else if (distance >= this.far) this.isOn = false; return this.isOn; }
+}
+
+/** A reed switch: a magnet of any side closes it. */
+export class ReedSwitch {
+    #magnet = new Nearness(10, 15);
+    constructor(io) { this.io = io; this.branch = io.branch('1', '2'); this.change(); }
+    change() { this.io.set(this.branch, this.#magnet.look(this.io.properties.distance) ? 10 : 0); }
+    frame() { return { isClosed: this.#magnet.isOn }; }
+}
+
+/** The A3144: the south side of a magnet opens its transistor, which pulls the output to the ground. */
+export class HallSwitch {
+    #magnet = new Nearness(8, 12);
+    constructor(io) { this.io = io; this.power = io.power('VCC', 'GND', 4.2, 26); this.branch = io.branch('OUT', 'GND'); io.watch('VCC', () => this.change()); }
+    start() { this.change(); }
+    change() { const { distance, pole } = this.io.properties, isOn = this.#magnet.look(pole === 'south' ? distance : Infinity) && this.power.isOn; this.io.set(this.branch, isOn ? 1 / 20 : 0); }
+    frame() { const { isOn } = this.#magnet; if (isOn && this.branch.current > .03) this.io.warn('partCurrent', { value: Math.round(this.branch.current * 1000), most: 25 }); return { isActive: isOn && this.power.isOn }; }
+}
+
+/** The field of a small magnet of neodymium at a distance in millimetres, in gausses. */
+const fieldAt = distance => 3000 / (1 + distance / 5) ** 3;
+
+/** The A1302: half of the supply without a field, 1.3 mV more for every gauss of the south side, less for the north one. */
+export class HallSensor {
+    constructor(io) { this.io = io; this.power = io.power('VCC', 'GND', 4.5); this.branch = io.branch('OUT', 'GND'); io.watch('VCC', () => this.change()); }
+    start() { this.change(); }
+    get #volts() { const supply = this.io.volts('VCC') - this.io.volts('GND'), { distance, pole } = this.io.properties; return Math.max(.2, Math.min(supply - .2, supply / 2 + (pole === 'south' ? 1 : -1) * fieldAt(distance) * .0013 * supply / 5)); }
+    change() { this.io.set(this.branch, this.power.isOn ? 1 / 50 : 0, this.power.isOn ? this.#volts : 0); }
+    frame() { return { field: this.power.isOn ? Math.round(fieldAt(this.io.properties.distance)) : 0 }; }
 }

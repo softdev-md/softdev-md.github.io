@@ -1,7 +1,8 @@
-// Boards with an ESP32: the chip, its pins of 3.3 volts and what is soldered around it.
+// Boards with a large chip, an ESP32 or an RP2350: the chip, its pins of 3.3 volts and what is soldered around it.
 import { Esp32, PinMode, PINS } from '../esp32/chip.js';
 import { usesRadio } from '../esp32/labels.js';
 import { Controller } from '../radio/controller.js';
+import { Rp2350, WAITING } from '../rp2350/chip.js';
 import { WireLines, drawSerial, drawSpi } from '../wires.js';
 
 const PIN_LIMIT = 0.04, SUPPLY = 3.3, OUTPUT = 1 / 30, PULL = 1 / 45000, US = 1e3;
@@ -19,27 +20,37 @@ const GUEST = 'Wokwi-GUEST', JOINED = 2e9;
 /** The pins with a converter, the light of the board and the pins that feel a finger. */
 const CHIPS = {
     esp32: { analog: [32, 33, 34, 35, 36, 39, 25, 26, 27, 14, 12, 13, 15, 2, 4, 0], led: 2, flash: 4, psram: 0 },
-    esp32s3: { analog: Array.from({ length: 20 }, (_, i) => i + 1), strip: 48, flash: 8, psram: 8 },
+    // The camera itself is not here; its light is on the pin 4.
+    cam: { analog: [13, 15, 14, 2, 4, 12, 0], led: 4, flash: 4, psram: 4 },
+    esp32s3: { analog: Array.from({ length: 20 }, (_, i) => i + 1), strip: 48, flash: 8, psram: 8, listens: 44 },
+    // The DevKitM-1: the button is on the pin 9.
+    esp32c3: { analog: [0, 1, 2, 3, 4], strip: 8, flash: 4, psram: 0, listens: 20, boot: 9, frequency: 160e6 },
+    // Its only USB is the one of the chip, and the light is on while the pin is low.
+    c3mini: { analog: [0, 1, 2, 3, 4], led: 8, isLowLit: true, flash: 4, psram: 0, listens: null, boot: 9, isUsb: true, frequency: 160e6 },
+    // The Raspberry Pi Pico 2: its light and the sense of its supply have no pins of their own, and BOOTSEL is on a wire of the flash memory.
+    pico2: { make: Rp2350, analog: [26, 27, 28], led: 25, flash: 4, psram: 0, listens: null, boot: null, reset: 'RUN', hasButton: true, isUsb: true, frequency: 150e6 },
 };
+/** The first address of every kind of chip: the beginning and the last byte. */
+const ADDRESSES = { esp32: ['24:6F:28:00:11', 0x24], esp32s3: ['44:1B:F6:75:DC', 0xe2], esp32c3: ['34:85:18:00:22', 0x32] };
 
 /** The address of the Bluetooth of a board; the first board has the one that its own firmware reads. */
-const addressFor = (kind, index) => { const [start, last] = kind === 'esp32' ? ['24:6F:28:00:11', 0x24] : ['44:1B:F6:75:DC', 0xe2]; return `${start}:${(last + index * 4 & 255).toString(16).padStart(2, '0').toUpperCase()}`; };
+const addressFor = (kind, index) => { const [start, last] = ADDRESSES[kind]; return `${start}:${(last + index * 4 & 255).toString(16).padStart(2, '0').toUpperCase()}`; };
 
 class Esp32Board {
-    #isReady = false; #sent = 0; #received = 0; #isHeld = false; #isFaultTold = false; #led = { isOn: false, since: 0, time: 0, taken: 0 }; #rgb = 0; #noisy = 0; #frames = new Map(); #routes = new Map(); #wires = new Map(); #lines = new Map(); #calls = new Map(); #joined = [-Infinity, -Infinity];
+    #isReady = false; #sent = 0; #received = 0; #isHeld = false; #isFaultTold = false; #led = { isOn: false, since: 0, time: 0, taken: 0 }; #rgb = 0; #noisy = 0; #frames = new Map(); #routes = new Map(); #wires = new Map(); #lines = new Map(); #calls = new Map(); #hearing = new Map(); #spoken = new Map(); #joined = [-Infinity, -Infinity];
 
-    constructor(io, kind) {
-        this.io = io; this.kind = kind; this.chipOf = CHIPS[kind]; this.program = io.firmware; this.devices = [];
+    constructor(io, kind, chip = kind) {
+        this.io = io; this.kind = kind; this.chipOf = CHIPS[chip]; this.program = io.firmware; this.devices = [];
         this.pins = []; for (let pin = 0; pin < PINS; pin++) if (io.hasPin(`${pin}`)) this.pins.push({ pin, name: `${pin}`, branch: io.branch(`${pin}`, 'GND.1'), mode: PinMode.input, wave: null });
         this.byPin = new Map(this.pins.map(item => [item.pin, item]));
-        // The resistors of the board: EN is pulled up, the button BOOT pulls the pin 0 down.
-        io.resistor('EN', '3V3', 10000); if (this.byPin.has(0)) { io.resistor('0', '3V3', 10000); this.boot = io.branch('0', 'GND.1'); }
+        // The resistors of the board: EN is pulled up, the button BOOT pulls its pin down.
+        const { boot = 0, listens = 3, reset = 'EN' } = this.chipOf; this.reset = reset; io.resistor(reset, '3V3', io.hasPin(reset) ? 10000 : 1); if (this.byPin.has(boot)) { io.resistor(`${boot}`, '3V3', 10000); this.boot = io.branch(`${boot}`, 'GND.1'); }
         // The USB converter keeps the receiving pin high.
-        io.resistor(kind === 'esp32' ? '3' : '44', '3V3', 10000);
+        if (listens !== null) io.resistor(`${listens}`, '3V3', 10000);
         /** The engine reads the time of a board from its chip; without firmware there is nothing to run. */
         this.chip = { time: 0, run() { }, stopBefore() { } };
-        for (const { pin, name } of this.pins) io.watch(name, volts => this.#sense(pin, volts));
-        io.watch('EN', volts => { if (this.#isReady) this.#hold(volts < 1); });
+        for (const { pin, name } of this.pins) { io.watch(name, volts => this.#sense(pin, volts)); for (const share of [.25, .75]) io.cross([name, 'GND.1'], (volts, ground) => volts - ground - SUPPLY * share); }
+        io.watch(reset, volts => { if (this.#isReady) this.#hold(volts < 1); });
     }
 
     start() {
@@ -49,28 +60,30 @@ class Esp32Board {
             if (pair.every(pin => pin !== undefined)) { places.push(pair); this.devices.push(device); }
         }
         if (this.program) {
-            this.chip = new Esp32(this.kind, {
+            this.chip = new (chipOf.make ?? Esp32)(this.kind, {
                 pinChanged: (pin, mode) => this.#drive(pin, mode),
                 waveChanged: (pin, frequency, share) => this.#wave(pin, frequency, share),
                 frame: (pin, bits) => this.#frame(pin, bits),
                 device: index => this.devices[index],
                 spi: (...exchange) => this.#exchangeSpi(...exchange),
-                uart: (pins, wave) => { for (const { pin, name } of this.pins) if (hasPin(pins, pin)) drawSerial(io.simulation, io.net(name), SUPPLY, wave); },
+                uart: (pins, wave) => { for (const item of this.pins) if (hasPin(pins, item.pin)) { if (io.isWired(item.name)) this.#speak(item, wave); else drawSerial(io.simulation, io.net(item.name), SUPPLY, wave); } },
                 wire: (data, clock, step) => this.#wireOf(data, clock)?.draw(step),
                 radio: packet => { if (packet.length) this.radio?.send(packet); else this.radio?.reset(); },
                 log: text => { this.last = text; },
-            }, places, { ...chipOf, ...this.#air });
+            }, places, chipOf.make ? chipOf : { ...chipOf, ...this.#air });
             this.chip.load(this.program);
             // Every board of the circuit has an address of its own.
-            if (!this.chip.hasRadio && usesRadio(this.program)) io.warn('noLabels');
+            if (!chipOf.make && !this.chip.hasRadio && usesRadio(this.program)) io.warn('noLabels');
             if (this.chip.hasRadio) this.radio = new Controller(io.simulation.air, this.kind, addressFor(this.kind, io.simulation.boards.indexOf(this)), packet => this.chip.tellRadio(packet));
         }
         this.#isReady = true;
         for (const { pin, name } of this.pins) this.#sense(pin, io.volts(name));
-        this.#hold(io.volts('EN') < 1);
+        this.#hold(io.volts(this.reset) < 1);
     }
 
-    get #air() { const { network, password, ownNetwork, ownPassword } = this.io.properties, name = network?.trim(), own = ownNetwork?.trim(); return { networks: [...(name && name !== GUEST ? [[name, password ?? '']] : []), [GUEST, '']], own: own ? [own, ownPassword ?? ''] : null }; }
+    /** The access points that stand in the circuit as parts. */
+    get #routers() { return this.io.simulation.routers.filter(({ name }) => name !== this.io.properties.network?.trim() && name !== GUEST).map(({ name, password }) => [name, password]); }
+    get #air() { const { network, password, ownNetwork, ownPassword } = this.io.properties, name = network?.trim(), own = ownNetwork?.trim(); return { networks: [...(name && name !== GUEST ? [[name, password ?? '']] : []), ...this.#routers, [GUEST, '']], own: own ? [own, ownPassword ?? ''] : null }; }
 
     /** A connection from the page to a server of the firmware: bytes to say wait until the chip takes them. */
     connect(line, port, isOwn) { if (this.program) this.#lines.set(line, { at: this.chip.open(port, isOwn), words: [], isLast: false }); else this.io.simulation.say(line, null); }
@@ -140,13 +153,32 @@ class Esp32Board {
 
     #sense(pin, volts) {
         if (!this.#isReady || !this.program) return;
-        if (this.io.isFloating(`${pin}`)) this.chip.setLevel(pin, null); else if (volts > SUPPLY * 0.75) this.chip.setLevel(pin, true); else if (volts < SUPPLY * 0.25) this.chip.setLevel(pin, false);
+        if (this.io.isFloating(`${pin}`)) this.chip.setLevel(pin, null); else if (volts > SUPPLY * 0.75) this.chip.setLevel(pin, true); else if (volts < SUPPLY * 0.25) { const wasHigh = this.chip.levels[pin] === 1; this.chip.setLevel(pin, false); if (wasHigh) this.#hear(pin); }
         if (this.chipOf.analog.includes(pin)) this.chip.setVolts(pin, Math.max(0, volts));
         if (volts > 3.9) this.io.warn('pinVoltage', { pin: `${pin}`, value: Math.round(volts * 10) / 10 });
     }
 
+    /** A byte of a serial port goes over a wire bit by bit, so that the other end reads it as it is. */
+    #speak(item, { start, bit, byte }) {
+        const { io } = this, from = Math.max(start, io.now, this.#spoken.get(item.pin) ?? 0), put = (at, isHigh) => io.after(Math.max(0, at - io.now), () => { if (item.mode === PinMode.high) this.#give(item, isHigh ? PinMode.high : PinMode.low); });
+        this.#spoken.set(item.pin, from + bit * 10); put(from, false); let last = 0;
+        for (let i = 0; i < 9; i++) { const level = i < 8 ? byte >> i & 1 : 1; if (level !== last) put(from + bit * (i + 1), level === 1); last = level; }
+    }
+
+    /** A falling edge on the pin of a receiver begins a byte: its bits are read in their middles. */
+    #hear(pin) {
+        if (this.#hearing.get(pin)) return;
+        const baud = this.chip.baudOf(pin); if (!baud) return;
+        const { io } = this, bit = 1e9 / baud, name = `${pin}`, state = { value: 0 }; this.#hearing.set(pin, state);
+        for (let i = 0; i < 9; i++) io.after(bit * (i + 1.5), () => {
+            if (this.#hearing.get(pin) !== state) return;
+            const isHigh = io.volts(name) > SUPPLY / 2; if (i < 8) { if (isHigh) state.value |= 1 << i; return; }
+            this.#hearing.delete(pin); if (isHigh && this.isRunning) this.chip.hear(pin, baud, state.value);
+        });
+    }
+
     #drive(pin, mode) {
-        const item = this.byPin.get(pin); if (pin === this.chipOf.led) this.#light(mode === PinMode.high);
+        const item = this.byPin.get(pin); if (pin === this.chipOf.led) this.#light(mode === (this.chipOf.isLowLit ? PinMode.low : PinMode.high));
         if (!item) return;
         item.mode = mode; item.wave = null;
         this.#give(item, mode);
@@ -157,7 +189,7 @@ class Esp32Board {
 
     /** The pulses of PWM: the chip tells only their frequency and share. */
     #wave(pin, frequency, share) {
-        const item = this.byPin.get(pin) ?? { pin, isInner: true }, set = isHigh => { if (pin === this.chipOf.led) this.#light(isHigh); if (!item.isInner) { item.mode = isHigh ? PinMode.high : PinMode.low; this.#give(item, item.mode); } };
+        const item = this.byPin.get(pin) ?? { pin, isInner: true }, set = isHigh => { if (pin === this.chipOf.led) this.#light(isHigh !== !!this.chipOf.isLowLit); if (!item.isInner) { item.mode = isHigh ? PinMode.high : PinMode.low; this.#give(item, item.mode); } };
         if (!frequency) { if (item.wave) item.wave.isOver = true; item.wave = null; return; }
         const period = 1e9 / Math.min(frequency, FASTEST);
         if (item.isInner) { if (pin === this.chipOf.led) { this.#light(false); this.dimmed = share; } return; }
@@ -199,16 +231,18 @@ class Esp32Board {
     #hold(isHeld) {
         if (isHeld === this.#isHeld || !this.program) return;
         this.#isHeld = isHeld; this.#isFaultTold = false;
-        if (isHeld) { this.chip.reset(); for (const { pin } of this.pins) this.#drive(pin, PinMode.input); } else this.chip.resume(this.io.now);
+        if (isHeld) { this.#hearing.clear(); this.chip.reset(); for (const { pin } of this.pins) this.#drive(pin, PinMode.input); } else this.chip.resume(this.io.now);
     }
 
     input(name, value) {
+        if (name === 'boot') this.isBoot = value;
         if (name === 'reset') this.#hold(value);
+        else if (name === 'boot' && this.chipOf.hasButton) { if (this.program) this.chip.press(value); }
         else if (name === 'boot' && this.boot) this.io.set(this.boot, value ? 1 : 0, 0);
     }
 
     /** Bytes from the serial monitor. */
-    receive(bytes) { this.#received += bytes.length; if (this.program) this.chip.send(bytes); }
+    receive(bytes) { this.#received += bytes.length; if (this.program) this.chip.send(bytes, this.chipOf.isUsb); }
 
     frame() {
         const { io, chip, program } = this, led = this.#led;
@@ -216,20 +250,25 @@ class Esp32Board {
             for (const byte of chip.receive()) { this.#sent++; io.serial(byte); }
             // An input that is not connected picks up noise.
             for (const { pin, name, mode } of this.pins) if (mode === PinMode.input && this.chipOf.analog.includes(pin) && io.isFloating(name)) chip.setVolts(pin, 0.6 + io.noise() * 1.2);
-            if (chip.fault && !this.#isFaultTold) { this.#isFaultTold = true; io.warn('chipHalted', { value: this.last ?? '' }); }
+            if (chip.fault && !this.#isFaultTold) { this.#isFaultTold = true; if (chip.fault.code === WAITING) io.warn('waitsForProgram'); else io.warn('chipHalted', { value: this.last ?? '' }); }
         }
         if (program) { const { joined } = chip; for (const i of [0, 1]) if (joined >> i & 1) this.#joined[i] = io.now; }
         this.#light(led.isOn);
         const time = io.now - led.taken, share = this.dimmed ?? (time > 0 ? led.time / time : led.isOn ? 1 : 0);
         led.time = 0; led.taken = io.now; this.dimmed = undefined;
         for (const { name, branch, mode } of this.pins) if ((mode === PinMode.low || mode === PinMode.high) && Math.abs(branch.current) > PIN_LIMIT) io.warn('pinCurrent', { pin: name, value: Math.round(Math.abs(branch.current) * 1000) });
-        const state = { led: share ** 0.45, rgb: this.#rgb, isSending: this.#sent > 0, isReceiving: this.#received > 0, hasProgram: program !== null, isStopped: !!chip.fault, isHeld: this.#isHeld, isJoined: io.now - this.#joined[0] < JOINED, isVisited: io.now - this.#joined[1] < JOINED };
+        const state = { led: share ** 0.45, rgb: this.#rgb, isSending: this.#sent > 0, isReceiving: this.#received > 0, hasProgram: program !== null, isStopped: !!chip.fault, isHeld: this.#isHeld, isBoot: this.isBoot === true, isJoined: io.now - this.#joined[0] < JOINED, isVisited: io.now - this.#joined[1] < JOINED };
         this.#sent = this.#received = 0;
         return state;
     }
 
-    get details() { return { kind: this.kind, cycles: this.program ? this.chip.cycles : 0, frequency: this.chip.frequency ?? 240e6, fault: null, pins: this.pins.map(({ name, mode, wave, branch }) => ({ name, mode, wave: wave && { frequency: wave.period ? 1e9 / wave.period : 0, share: wave.share }, volts: this.io.volts(name), current: branch.current })) }; }
+    get details() { return { kind: this.kind, cycles: this.program ? this.chip.cycles : 0, frequency: this.chip.frequency ?? this.chipOf.frequency ?? 240e6, fault: null, pins: this.pins.map(({ name, mode, wave, branch }) => ({ name, mode, wave: wave && { frequency: wave.period ? 1e9 / wave.period : 0, share: wave.share }, volts: this.io.volts(name), current: branch.current })) }; }
 }
 
 export class Esp32DevKit extends Esp32Board { constructor(io) { super(io, 'esp32'); } }
+export class Esp32Cam extends Esp32Board { constructor(io) { super(io, 'esp32', 'cam'); } }
 export class Esp32S3DevKit extends Esp32Board { constructor(io) { super(io, 'esp32s3'); } }
+export class Esp32C3DevKit extends Esp32Board { constructor(io) { super(io, 'esp32c3'); } }
+export class Esp32C3Mini extends Esp32Board { constructor(io) { super(io, 'esp32c3', 'c3mini'); } }
+/** The USB gives its 5 volts to VSYS through a diode, so a battery may be there as well; the supply of the converter goes through 200 ohms. */
+export class Pico2 extends Esp32Board { constructor(io) { super(io, 'rp2350', 'pico2'); io.supply('GND.1', 'VSYS', { volts: 4.7, ohms: 0.2, limit: 1 }); io.resistor('ADC_VREF', '3V3', 200); } }

@@ -10,7 +10,8 @@ export class Sound {
         const context = this.#context;
         if (!context) return;
         for (const [id, state] of Object.entries(states)) {
-            if (state.frequency === undefined) continue;
+            // An oscilloscope also gives a frequency, and only what has a volume sounds.
+            if (state.frequency === undefined || state.volume === undefined) continue;
             let voice = this.#voices.get(id);
             if (!voice) { if (!state.frequency) continue; const tone = context.createOscillator(), gain = context.createGain(); tone.type = 'square'; gain.gain.value = 0; tone.connect(gain).connect(context.destination); tone.start(); this.#voices.set(id, voice = { tone, gain }); }
             const level = this.isMuted || !state.frequency ? 0 : state.volume * .12;

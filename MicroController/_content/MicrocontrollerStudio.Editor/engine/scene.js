@@ -1,13 +1,21 @@
 // The circuit as a picture: the parts, the wires with their ways, and what the simulation shows on them.
 import { plugsOf } from './breadboard.js';
 import { boundsOf, centerOf, distanceTo, exitOf, labelOf, toCanvas, toPart } from './geometry.js';
+import { WireCurrents } from './currents.js';
 import { drawPart } from './parts.js';
 import { quickRoute, routeAll, through } from './router.js';
+import { colors } from './theme.js';
+
+/** The widths of the wires by their sizes, from a thin one to a cable. */
+export const widthOf = wire => [1.6, 2.6, 4.2, 6][(wire.size ?? 0) + 1];
+
+/** The way between two dots of a current. */
+const DOTS = 12;
 
 const EMPTY = { id: '', parts: [], wires: [], nets: [], probes: [], buses: [] };
 
 export class Scene {
-    circuit = EMPTY; parts = new Map(); ways = new Map(); nets = new Map(); states = {}; volts = {}; plugs = []; #laid = '';
+    circuit = EMPTY; parts = new Map(); ways = new Map(); nets = new Map(); states = {}; volts = {}; plugs = []; /** What flows in the wires: { id: { current, phase } }. */ flows = new Map(); #laid = ''; #shares = null;
 
     /** @param catalog Map of the types and the descriptors of the parts. */
     constructor(catalog) { this.catalog = catalog; }
@@ -16,9 +24,9 @@ export class Scene {
         // The breadboards lie under all the other parts.
         const isBoard = part => Boolean(this.catalog.get(part.type).isBreadboard);
         if (circuit.parts.some(isBoard)) circuit = { ...circuit, parts: [...circuit.parts.filter(isBoard), ...circuit.parts.filter(part => !isBoard(part))] };
-        this.circuit = circuit; this.parts = new Map(circuit.parts.map(part => [part.id, part]));
+        this.#shares = null; this.circuit = circuit; this.parts = new Map(circuit.parts.map(part => [part.id, part]));
         this.nets = new Map(circuit.nets.flatMap((net, i) => net.map(pin => [pin, i + 1])));
-        const laid = JSON.stringify([circuit.parts.map(({ id, x, y, rotation }) => [id, x, y, rotation]), circuit.wires.map(({ id, from, to, route }) => [id, from, to, route])]);
+        const laid = JSON.stringify([circuit.parts.map(({ id, x, y, rotation, isMirrored }) => [id, x, y, rotation, isMirrored]), circuit.wires.map(({ id, from, to, route }) => [id, from, to, route])]);
         if (laid !== this.#laid) { this.#laid = laid; this.#layOut(); }
     }
 
@@ -28,6 +36,20 @@ export class Scene {
             const from = this.endOf(wire.from), to = this.endOf(wire.to);
             return { id: wire.id, net: this.nets.get(wire.from) ?? 0, from, to, fixed: wire.route.length ? through(from, wire.route.map(({ x, y }) => [x, y]), to) : null };
         }), this.circuit.parts.map(part => ({ part, descriptor: this.catalog.get(part.type) })));
+    }
+
+    /** Takes the currents of the pins, see `WireCurrents`; null when nothing runs. */
+    useCurrents(pins) {
+        if (!pins) { this.flows = new Map(); return; }
+        this.#shares ??= new WireCurrents(this.circuit, this.catalog);
+        const flows = new Map(); for (const [id, current] of this.#shares.share(pins)) flows.set(id, { current, phase: this.flows.get(id)?.phase ?? 0 }); this.flows = flows;
+    }
+
+    /** Moves the dots of the currents by some seconds: ten times more current goes only a few times faster, so that a lamp and a motor are seen side by side. Returns whether anything moves. */
+    flow(seconds) {
+        let isMoving = false;
+        for (const flow of this.flows.values()) { const amperes = Math.abs(flow.current); if (amperes < 2e-5) continue; flow.phase = (flow.phase + Math.sign(flow.current) * seconds * 14 * Math.log10(1 + amperes * 1e4)) % DOTS; isMoving = true; }
+        return isMoving;
     }
 
     descriptorOf(part) { return this.catalog.get(part.type); }
@@ -90,32 +112,42 @@ export class Scene {
     }
 
     /** Draws the parts and the wires; the context is already in the units of the canvas. */
-    draw(context, { visible, shift, selection = new Set(), hover = null, labels = false, levels = false, moved = null } = {}) {
+    draw(context, { visible, shift, selection = new Set(), hover = null, labels = false, levels = false, currents = false, moved = null } = {}) {
         for (const part of this.circuit.parts) {
             const descriptor = this.catalog.get(part.type), [cx, cy] = centerOf(descriptor), [dx, dy] = shift?.ids.has(part.id) ? [shift.x, shift.y] : [0, 0], box = boundsOf(part, descriptor);
             if (visible && (box.right + dx < visible.left - 60 || box.left + dx > visible.right + 60 || box.bottom + dy < visible.top - 60 || box.top + dy > visible.bottom + 60)) continue;
-            context.save(); context.translate(part.x + cx + dx, part.y + cy + dy); context.rotate(part.rotation * Math.PI / 180); context.translate(-cx, -cy);
-            drawPart(context, part, descriptor, this.states[part.id]); context.restore();
-            if (selection.has(part.id) || hover === part.id) { context.strokeStyle = selection.has(part.id) ? '#4d90ff' : '#4d90ff80'; context.lineWidth = 1.6; context.beginPath(); context.roundRect(box.left + dx - 5, box.top + dy - 5, box.right - box.left + 10, box.bottom - box.top + 10, 5); context.stroke(); }
+            context.save(); context.translate(part.x + cx + dx, part.y + cy + dy); context.rotate(part.rotation * Math.PI / 180); if (part.isMirrored) context.scale(-1, 1); context.translate(-cx, -cy);
+            const draw = () => drawPart(context, part, descriptor, this.states[part.id]); if (part.isMirrored) unmirrored(context, draw); else draw();
+            if (selection.has(part.id) || hover === part.id) { context.strokeStyle = selection.has(part.id) ? colors.chosen : colors.chosen + '80'; context.lineWidth = 1.6; context.beginPath(); context.roundRect(-5, -5, descriptor.width + 10, descriptor.height + 10, 5); context.stroke(); }
+            context.restore();
         }
         for (const wire of this.circuit.wires) {
-            const points = moved?.id === wire.id ? moved.points : this.wayOf(wire, shift), isChosen = selection.has(wire.id);
+            const points = moved?.id === wire.id ? moved.points : this.wayOf(wire, shift), isChosen = selection.has(wire.id), width = widthOf(wire), flow = currents ? this.flows.get(wire.id) : null;
             if (points.length < 2) continue;
             trace(context, points);
             context.lineJoin = context.lineCap = 'round';
-            context.strokeStyle = isChosen ? '#ffffff' : hover === wire.id ? '#a9c9ff' : '#0d0e10'; context.lineWidth = isChosen ? 5 : 4.4; context.stroke();
-            context.strokeStyle = wire.color; context.lineWidth = 2.6; context.stroke();
+            context.strokeStyle = isChosen ? colors.chosenWire : hover === wire.id ? colors.hoverWire : colors.edge; context.lineWidth = width + (isChosen ? 2.4 : 1.8); context.stroke();
+            context.strokeStyle = wire.color; context.lineWidth = width; context.stroke();
             const volts = levels ? Math.abs(this.volts[wire.from] ?? 0) : 0;
-            if (volts > .3) { context.save(); context.globalAlpha = Math.min(1, volts / 5) * .85; context.strokeStyle = '#ffffff'; context.lineWidth = .9; context.stroke(); context.restore(); }
-            for (const [x, y] of [points[0], points.at(-1)]) { context.beginPath(); context.arc(x, y, 2.5, 0, Math.PI * 2); context.fillStyle = wire.color; context.fill(); context.strokeStyle = '#0d0e10'; context.lineWidth = .8; context.stroke(); }
+            if (flow && Math.abs(flow.current) >= 2e-5) { context.save(); context.setLineDash([.01, DOTS]); context.lineDashOffset = -flow.phase; context.strokeStyle = colors.edge; context.lineWidth = width * .5 + 2.2; context.stroke(); context.strokeStyle = colors.flow; context.lineWidth = width * .5 + .9; context.stroke(); context.restore(); }
+            else if (volts > .3) { context.save(); context.globalAlpha = Math.min(1, volts / 5) * .85; context.strokeStyle = '#ffffff'; context.lineWidth = width * .35; context.stroke(); context.restore(); }
+            for (const [x, y] of [points[0], points.at(-1)]) { context.beginPath(); context.arc(x, y, Math.max(2.5, width / 2 + .6), 0, Math.PI * 2); context.fillStyle = wire.color; context.fill(); context.strokeStyle = colors.edge; context.lineWidth = .8; context.stroke(); }
         }
         if (labels) {
             context.font = '500 8px Inter, sans-serif'; context.textBaseline = 'top'; context.lineJoin = 'round';
             // On a breadboard the names would cover the holes, so a name is seen when its part is chosen or under the mouse.
             const plugged = new Set(this.plugs.map(plug => plug.part));
-            for (const part of this.circuit.parts) { if (plugged.has(part.id) && !selection.has(part.id) && hover !== part.id) continue; const place = labelOf(part, this.catalog.get(part.type)), [dx, dy] = shift?.ids.has(part.id) ? [shift.x, shift.y] : [0, 0], x = place.x + dx, y = place.y + dy; context.textAlign = place.align; context.strokeStyle = '#1b1c20'; context.lineWidth = 3.5; context.strokeText(part.label, x, y); context.fillStyle = '#c3c7d0'; context.fillText(part.label, x, y); }
+            for (const part of this.circuit.parts) { if (plugged.has(part.id) && !selection.has(part.id) && hover !== part.id) continue; const place = labelOf(part, this.catalog.get(part.type)), [dx, dy] = shift?.ids.has(part.id) ? [shift.x, shift.y] : [0, 0], x = place.x + dx, y = place.y + dy; context.textAlign = place.align; context.strokeStyle = colors.stage; context.lineWidth = 3.5; context.strokeText(part.label, x, y); context.fillStyle = colors.label; context.fillText(part.label, x, y); }
         }
     }
+}
+
+/** Draws a mirrored part: its words and pictures still read from left to right. */
+function unmirrored(context, draw) {
+    const flip = (x, paint) => { context.save(); context.translate(x, 0); context.scale(-1, 1); paint(); context.restore(); }, sides = { left: 'right', right: 'left', start: 'right', end: 'left' };
+    const words = name => function (text, x, y, ...rest) { const original = Object.getPrototypeOf(context)[name]; flip(x, () => { context.textAlign = sides[context.textAlign] ?? context.textAlign; original.call(context, text, 0, y, ...rest); }); };
+    context.fillText = words('fillText'); context.strokeText = words('strokeText');
+    try { draw(); } finally { delete context.fillText; delete context.strokeText; }
 }
 
 /** Makes the path of a wire with round corners. */
@@ -129,7 +161,7 @@ export function trace(context, points) {
 export function pictureOf(catalog, circuit, width, height, states = {}, type = 'image/webp') {
     const scene = new Scene(catalog); scene.use(circuit); scene.states = states;
     const canvas = document.createElement('canvas'), context = canvas.getContext('2d'), box = scene.bounds(); canvas.width = width; canvas.height = height;
-    context.fillStyle = '#1b1c20'; context.fillRect(0, 0, width, height);
+    context.fillStyle = colors.stage; context.fillRect(0, 0, width, height);
     if (!box) return null;
     const scale = Math.min(2.5, (width - 24) / (box.right - box.left + 20), (height - 24) / (box.bottom - box.top + 20));
     context.translate(width / 2, height / 2); context.scale(scale, scale); context.translate(-(box.left + box.right) / 2, -(box.top + box.bottom) / 2);

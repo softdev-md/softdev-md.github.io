@@ -46,7 +46,46 @@
         }, level === 'bar' ? 0 : 120);
     });
 
+    // The theme is on the page before anything is drawn: the script names the place where the application remembers it.
+    const root = document.documentElement, script = document.currentScript, system = matchMedia('(prefers-color-scheme: light)');
+    let theme, sheet;
+    const showTheme = () => {
+        const name = theme === 'system' ? (system.matches ? 'light' : 'dark') : theme;
+        if (root.dataset.theme === name) return;
+        root.dataset.theme = name;
+        const before = sheet, address = new URL(`../AntDesign/css/ant-design-blazor${name === 'light' ? '' : '.dark'}.min.css`, script.src).href;
+        sheet = Object.assign(document.createElement('style'), { textContent: `@import url("${address}") layer(antd);` });
+        sheet.setAttribute('blocking', 'render');
+        sheet.onload = sheet.onerror = () => before?.remove();
+        document.head.append(sheet);
+        const paint = () => document.querySelector('meta[name="theme-color"]')?.setAttribute('content', name === 'light' ? '#fafafb' : '#1c1c1e');
+        document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', paint, { once: true }) : paint();
+        window.dispatchEvent(new Event('ms-theme'));
+    };
+    const useTheme = name => { theme = ['light', 'system'].includes(name) ? name : 'dark'; showTheme(); };
+    system.addEventListener('change', showTheme);
+    try { useTheme(localStorage.getItem(script.dataset.theme)); } catch { useTheme('dark'); }
+
+    // The icons are put into the page once. An icon that names the file instead asks the server again at every change of its
+    // name, and stays empty when the server does not answer. The prefix keeps the names apart from the ids of the page.
+    const showIcons = async () => {
+        try {
+            const answer = await fetch(new URL('icons/lucide.svg', script.src));
+            if (!answer.ok) throw new Error(`The icons: ${answer.status}`);
+            const sprite = document.importNode(new DOMParser().parseFromString(await answer.text(), 'image/svg+xml').documentElement, true);
+            for (const symbol of sprite.querySelectorAll('symbol')) symbol.id = `icon-${symbol.id}`;
+            sprite.setAttribute('aria-hidden', 'true');
+            sprite.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+            if (!document.body) await new Promise(done => document.addEventListener('DOMContentLoaded', done, { once: true }));
+            document.body.prepend(sprite);
+        } catch { setTimeout(showIcons, 1000); }
+    };
+    showIcons();
+
     window.studioFramework = {
+        /** Shows a theme: dark, light, or system for the one of the device. */
+        useTheme,
+        isLight: () => root.dataset.theme === 'light',
         boundsOf: element => { const { left, top, width, height } = element.getBoundingClientRect(); return [left, top, width || 1, height || 1]; },
         read: key => { try { return localStorage.getItem(key); } catch { return null; } },
         write: (key, value) => { try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch { /* a private window has no storage */ } },

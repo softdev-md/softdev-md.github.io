@@ -1,5 +1,6 @@
 // The monitor of a serial port: the text a board has sent, and a graph of the numbers in it.
-const LIMIT = 200000, POINTS = 1000, COLORS = ['#62a0ff', '#4cc38a', '#f5a524', '#ff7b74', '#b07cff', '#35c5d8', '#ff8fc7', '#f2e24b'];
+import { colors } from './theme.js';
+const LIMIT = 200000, POINTS = 1000;
 
 /** What a board has sent: the text and the series of numbers. */
 export class SerialLog {
@@ -57,11 +58,11 @@ export class SerialView {
         if (least === most) { least--; most++; }
         const step = niceStep((most - least) / Math.max(2, Math.floor((bottom - top) / 34))), from = Math.floor(least / step) * step, to = Math.ceil(most / step) * step, y = value => bottom - (value - from) / (to - from) * (bottom - top), first = Math.max(1, count - POINTS + 1), x = index => left + (index - first) / Math.max(20, count - first) * (right - left);
         c.textAlign = 'right';
-        for (let value = from; value <= to + step / 2; value += step) { c.strokeStyle = '#2b2b30'; c.beginPath(); c.moveTo(left, y(value)); c.lineTo(right, y(value)); c.stroke(); c.fillStyle = '#85858d'; c.fillText(String(+value.toFixed(6)), left - 6, y(value)); }
+        for (let value = from; value <= to + step / 2; value += step) { c.strokeStyle = colors.line; c.beginPath(); c.moveTo(left, y(value)); c.lineTo(right, y(value)); c.stroke(); c.fillStyle = colors.faint; c.fillText(String(+value.toFixed(6)), left - 6, y(value)); }
         c.textAlign = 'left'; c.lineWidth = 1.6; c.lineJoin = 'round'; let place = left;
         [...series].forEach(([name, list], i) => {
-            c.strokeStyle = c.fillStyle = COLORS[i]; c.beginPath(); for (const [index, value] of list) if (index >= first) c.lineTo(x(index), y(value)); c.stroke();
-            const label = `${name}: ${list.at(-1)[1]}`; c.fillRect(place, 7, 8, 8); c.fillStyle = '#d5d5da'; c.fillText(label, place + 12, 11.5); place += c.measureText(label).width + 28;
+            c.strokeStyle = c.fillStyle = colors.series[i]; c.beginPath(); for (const [index, value] of list) if (index >= first) c.lineTo(x(index), y(value)); c.stroke();
+            const label = `${name}: ${list.at(-1)[1]}`; c.fillRect(place, 7, 8, 8); c.fillStyle = colors.text; c.fillText(label, place + 12, 11.5); place += c.measureText(label).width + 28;
         });
     }
 

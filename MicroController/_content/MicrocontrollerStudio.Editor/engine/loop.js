@@ -4,6 +4,7 @@ import { Debugger } from './debugger.js';
 import { INSTRUCTION } from './esp32/chip.js';
 import { isReady, prepare } from './esp32/module.js';
 import { Simulation } from './simulation.js';
+import * as walking from './walker/walker.js';
 
 const MS = 1e6, US = 1e3, TURN = 4, BUDGET = 14, FRAME = 15;
 /** The share of the real time that the work may take, and the shares where the frequency of the processors changes. */
@@ -49,12 +50,12 @@ export class Loop {
 
     #fail(error) { this.pause(); this.#post({ type: 'failed', message: error.message, stack: error.stack }); }
 
-    /** The emulator of an ESP32 is downloaded when it is needed for the first time; the messages wait for it. */
+    /** The emulator of an ESP32 and the mechanics of a walking robot are downloaded when they are needed for the first time; the messages wait for them. */
     load(message) {
-        const chips = emulatorsOf(message.circuit.parts);
-        if (isReady(chips)) { this.#begin(message); return; }
+        const chips = emulatorsOf(message.circuit.parts), walks = Boolean(message.circuit.walker);
+        if (isReady(chips) && (!walks || walking.isReady())) { this.#begin(message); return; }
         this.unload(); this.#waiting = [];
-        prepare(chips).then(() => this.#begin(message)).catch(error => this.#fail(error)).finally(() => { const messages = this.#waiting; this.#waiting = null; for (const item of messages) this.handle(item); });
+        Promise.all([prepare(chips), walks && walking.prepare()]).then(() => this.#begin(message)).catch(error => this.#fail(error)).finally(() => { const messages = this.#waiting; this.#waiting = null; for (const item of messages) this.handle(item); });
     }
 
     #begin({ load, circuit, probes, speed, stops = {} }) { this.unload(); this.#load = load; this.#simulation = new Simulation(circuit); this.#simulation.internet.isOpen = this.#isInternetOpen; this.#governor = new Governor(); this.#simulation.probe(probes); this.#debugger = new Debugger(this.#simulation, circuit.parts); this.#debugger.useStops(stops); this.#speed = speed; this.#pace = { wall: 0, time: 0, value: 0 }; this.#show(); }
@@ -81,7 +82,7 @@ export class Loop {
     /** Goes to another line of the sketch of a board. */
     line({ part, way }) { if (this.#isPlaying || !this.#simulation) return; if (this.#debugger.step(part, way)) this.#start(); else this.#post({ type: 'halted', load: this.#load, place: null }); }
     #halt() { this.#until = null; const { halted } = this.#simulation, place = this.#debugger.find(halted); this.#isPlaying = false; clearTimeout(this.#timer); this.#exchange(); this.#show(); this.#post({ type: 'halted', load: this.#load, place }); }
-    unload() { this.pause(); this.#simulation = null; }
+    unload() { this.pause(); this.#simulation?.dispose(); this.#simulation = null; }
     speed({ value }) { this.#speed = value; }
     input({ part, name, value }) { this.#simulation?.input(part, name, value); }
     change({ part, name, value }) { this.#simulation?.change(part, name, value); if (!this.#isPlaying) this.#show(); }
@@ -100,6 +101,8 @@ export class Loop {
     field({ field }) { this.#simulation?.useField(field); if (!this.#isPlaying) this.#show(); }
     /** A hand moves the robot, or a thing on the field. */
     robot({ pose, thing = null }) { if (thing === null) this.#simulation?.placeRobot(pose); else this.#simulation?.placeThing(thing, pose); if (!this.#isPlaying) this.#show(); }
+    /** A hand puts the walking robot on its feet or pushes it. */
+    walker({ action, way }) { this.#simulation?.moveWalker(action, way); if (!this.#isPlaying) this.#show(); }
     probe({ pins }) { this.#simulation?.probe(pins); }
     /** The page asks for the files of a memory card. */
     files({ part, id }) { this.#post({ type: 'files', id, files: this.#simulation?.files(part) ?? [] }); }

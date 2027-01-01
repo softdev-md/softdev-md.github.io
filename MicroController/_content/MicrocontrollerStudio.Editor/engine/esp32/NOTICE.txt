@@ -2,10 +2,12 @@ The emulator of the ESP32 in this folder
 
 esp32.wasm             built from src/Native/esp32 and esp32sim, https://github.com/mikroverk/esp32sim, MIT.
                        The coefficients of its ADC come from ESP-IDF, Apache-2.0.
-esp32_rom.bin          esp32_rev300_rom.elf and
+esp32_rom.bin          esp32_rev300_rom.elf,
+esp32c3_rom.bin        esp32c3_rev3_rom.elf and
 esp32s3_rom.bin        esp32s3_rev0_rom.elf from https://github.com/espressif/esp-rom-elfs, Espressif Systems, Apache-2.0.
 esp32_bootloader.bin   the second stage bootloaders of ESP-IDF 5.5.4, https://github.com/espressif/esp-idf/tree/v5.5.4,
-esp32s3_bootloader.bin Espressif Systems, Apache-2.0. They link newlib and the runtime of GCC (GPL-3.0 with the GCC Runtime Library Exception 3.1).
+esp32s3_bootloader.bin Espressif Systems, Apache-2.0, and that of the ESP32-C3 from the release/v5.5 branch (a45de8ccca1) in the Arduino core 3.3.13.
+esp32c3_bootloader.bin They link newlib and the runtime of GCC (GPL-3.0 with the GCC Runtime Library Exception 3.1).
 
 ------------------------------------------------------------------------ esp32sim
 

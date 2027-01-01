@@ -78,18 +78,24 @@ export class Debugger {
     step(part, way) {
         const board = this.#boards.get(part), { here } = this; if (!board) return false;
         const { chip, map: { entries } } = board, isKnown = here?.part === part && chip.halt !== null, stack = isKnown ? chip.halt.stack : 0;
-        const at = isKnown ? entries.findIndex(entry => entry.isStart && entry.address === chip.halt.address && entry.line === here.line && entry.file === here.file) : -1;
+        // On a RISC-V and on an ARM a function and its first line begin at the same instruction, with the stack pointer of the caller: only the frame tells where the caller is.
+        const isSame = chip.keepsStack === true, at = isKnown ? entries.findIndex(entry => entry.isStart && entry.address === chip.halt.address && (isSame ? way !== 'into' : entry.line === here.line && entry.file === here.file)) : -1;
         // At the beginning of a function its frame is still to be made, so the next line is any one of its own, whatever its stack pointer is.
         if (at >= 0 && way !== 'out') {
             const end = entries.findIndex((entry, i) => i > at && entry.isStart), own = entries.slice(at + 1, end < 0 ? undefined : end).filter(entry => entry.address !== entries[at].address);
             if (own.length) { this.here = null; this.#tell(); this.#go(board, own.map(entry => entry.address), [], { low: Math.max(0, stack - NEAR), high: stack, least: 0 }); return true; }
         }
-        const steps = entries.filter(entry => !entry.isStart && !(isKnown && way !== 'out' && at < 0 && entry.file === here.file && entry.line === here.line)).map(entry => entry.address), starts = entries.filter(entry => entry.isStart).map(entry => entry.address);
+        const top = isKnown && isSame ? chip.topOf(at >= 0, board.variables?.calls) : undefined, gap = top === undefined ? chip.startGap : top - stack, begins = new Set(!isSame || way === 'into' ? [] : entries.filter(entry => entry.isStart).map(entry => entry.address));
+        const isOwn = way === 'out' && gap === 0 && isSame ? this.#functionOf(entries, chip.halt.address) : () => false;
+        const steps = entries.filter(entry => !entry.isStart && !begins.has(entry.address) && !isOwn(entry) && !(isKnown && way !== 'out' && at < 0 && entry.file === here.file && entry.line === here.line)).map(entry => entry.address), starts = entries.filter(entry => entry.isStart).map(entry => entry.address);
         // Without a line to begin from, the next line of the sketch is good, whoever calls it.
-        const range = !isKnown ? { low: 0, high: 0xffffffff, least: 0 } : { low: way === 'into' ? Math.max(0, stack - NEAR) : way === 'out' ? stack + 1 - (at < 0 ? 0 : chip.startGap) : stack, high: stack + NEAR, least: stack + chip.startGap };
+        const range = !isKnown ? { low: 0, high: 0xffffffff, least: 0 } : { low: way === 'into' ? Math.max(0, stack - NEAR) : way === 'out' ? top ?? stack + 1 - (at < 0 ? 0 : gap) : stack, high: stack + NEAR, least: stack + gap };
         this.here = null; this.#tell(); this.#go(board, steps, isKnown ? starts : [], range);
         return true;
     }
+
+    /** Tells which entries are in the function of an address. */
+    #functionOf(entries, address) { const starts = entries.filter(entry => entry.isStart).map(entry => entry.address), from = Math.max(0, ...starts.filter(start => start <= address)), to = Math.min(Infinity, ...starts.filter(start => start > address)); return entry => entry.address >= from && entry.address < to; }
 
     /** Whether the user wants to stand where a board has stopped: a step has ended there, or the condition of a stop is true or cannot be counted. */
     isWanted(part) {

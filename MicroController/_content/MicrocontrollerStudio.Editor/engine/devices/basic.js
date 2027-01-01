@@ -75,6 +75,9 @@ class Lights {
 
 export class Led extends Lights { constructor(io) { super(io, [['A', 'C', io.properties.color]]); } }
 
+/** A red and a green light in one bulb, looking to different sides: the way of the current chooses the colour. */
+export class TwoColorLed extends Lights { constructor(io) { super(io, [['1', '2', 'red'], ['2', '1', 'green']]); } }
+
 const common = (io, pins, colors) => pins.map((pin, i) => io.properties.common === 'anode' ? ['COM', pin, colors[i]] : [pin, 'COM', colors[i]]);
 
 export class RgbLed extends Lights { constructor(io) { super(io, common(io, ['R', 'G', 'B'], ['red', 'green', 'blue'])); } }

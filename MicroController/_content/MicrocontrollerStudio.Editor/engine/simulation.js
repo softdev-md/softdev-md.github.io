@@ -7,9 +7,12 @@ import { Internet } from './internet/internet.js';
 import { Network } from './network.js';
 import { Air } from './radio/air.js';
 import { Phone } from './radio/phone.js';
+import { Walker } from './walker/walker.js';
 
 /** Several processors go forward by turns of this length, so that they can talk to each other. */
 const TURN = 2000;
+/** How strong a hand pushes the walking robot, in newtons. */
+const PUSH = 12;
 /** How many numbers a trace gathers between two frames: about 15 ms of an SPI at 8 MHz. */
 const TRACE_LIMIT = 300000;
 
@@ -23,20 +26,37 @@ class Record {
 
 /** What a device sees of its circuit. Pins are given by their names. */
 class Terminal {
-    constructor(simulation, part) { this.simulation = simulation; this.part = part; this.properties = part.properties; this.firmware = part.firmware ?? null; this.powers = []; }
+    constructor(simulation, part) { this.simulation = simulation; this.part = part; this.properties = part.properties; this.firmware = part.firmware ?? null; this.powers = []; this.branches = []; }
 
     get now() { return this.simulation.now; }
     /** The field, when this part is on the robot. */
     get world() { const { world } = this.simulation; return world?.has(this.part.id) ? world : null; }
+    /** The walking robot, when this part is the sensor in its body. */
+    get walker() { const { walker } = this.simulation; return walker?.has(this.part.id) ? walker : null; }
     net(pin) { return this.simulation.netOf(this.part.id, pin); }
     hasPin(pin) { return this.part.pins.includes(pin); }
     isWired(pin) { return this.simulation.isWired(this.part.id, pin); }
-    volts(pin) { return this.simulation.network.volts[this.net(pin)]; }
+    volts(pin) { return this.simulation.network.read(this.net(pin)); }
     isFloating(pin) { return this.simulation.network.isFloating(this.net(pin)); }
 
-    branch(a, b) { return this.simulation.network.branch(this.net(a), this.net(b)); }
-    resistor(a, b, ohms) { return this.simulation.network.branch(this.net(a), this.net(b), 1 / ohms); }
-    diode(a, b, volts, ohms) { return this.simulation.network.diode(this.net(a), this.net(b), volts, ohms); }
+    /** Remembers which pins an element is between, so that the currents of the wires can be shown. */
+    #keep(element, ...branches) { for (const [branch, a, b] of branches) this.branches.push({ branch, a, b }); return element; }
+    branch(a, b) { return this.resistor(a, b, Infinity); }
+    resistor(a, b, ohms) { const branch = this.simulation.network.branch(this.net(a), this.net(b), 1 / ohms); return this.#keep(branch, [branch, a, b]); }
+    diode(a, b, volts, ohms) { const diode = this.simulation.network.diode(this.net(a), this.net(b), volts, ohms); return this.#keep(diode, [diode, a, b]); }
+    capacitor(a, b, farads, ohms, volts) { const item = this.simulation.network.capacitor(this.net(a), this.net(b), farads, ohms, volts); return this.#keep(item, [item.branch, a, b]); }
+    inductor(a, b, henries, ohms) { const item = this.simulation.network.inductor(this.net(a), this.net(b), henries, ohms); return this.#keep(item, [item.branch, a, b]); }
+    transformer(a, b, c, d, options) { const item = this.simulation.network.transformer(this.net(a), this.net(b), this.net(c), this.net(d), options); return this.#keep(item, [item.parts[0].branch, a, b], [item.parts[1].branch, c, d]); }
+    transistor(base, collector, emitter, options) {
+        const item = this.simulation.network.transistor(this.net(base), this.net(collector), this.net(emitter), options);
+        return this.#keep(item, ...(options.isPnp ? [[item.gate, emitter, base], [item.out, emitter, collector]] : [[item.gate, base, emitter], [item.out, collector, emitter]]));
+    }
+    supply(minus, plus, options) { const item = this.simulation.network.supply(this.net(minus), this.net(plus), options); return this.#keep(item, [item.branch, minus, plus]); }
+    wave(minus, plus, ohms, shape, period) { const item = this.simulation.network.wave(this.net(minus), this.net(plus), ohms, shape, period); return this.#keep(item, [item.branch, minus, plus]); }
+    /** Changes an element that is more than a resistance. */
+    alter(element, change) { this.simulation.network.alter(element, change); this.simulation.settle(); }
+    /** The moment when this measure of the voltages passes zero is found exactly; `pins` are what it reads through `volts`. */
+    cross(pins, measure) { const nets = pins.map(pin => this.net(pin)); this.simulation.network.cross(nets, volts => measure(...nets.map(net => volts[net]))); }
     set(branch, conductance, volts) { this.simulation.network.set(branch, conductance, volts); this.simulation.settle(); }
     take(branch) { return this.simulation.network.take(branch, this.now); }
 
@@ -45,6 +65,7 @@ class Terminal {
     /** Tells about the logic level of an input: high above `share` of the supply, low below 0.3 of it. */
     watchLevel(pin, vcc, ground, callback, share = 0.6) {
         let isHigh = false;
+        for (const part of [share, 0.3]) this.cross([pin, vcc, ground], (volts, supply, base) => volts - base - (supply - base) * part);
         this.watch(pin, () => {
             const base = this.volts(ground), supply = this.volts(vcc) - base, volts = this.volts(pin) - base, next = volts > supply * share ? true : volts < supply * 0.3 ? false : isHigh;
             if (next !== isHigh && supply > 1) callback(isHigh = next);
@@ -59,9 +80,9 @@ class Terminal {
     }
 
     /** A logic output: `set(true)`, `set(false)`, or `set(null)` to let the wire go. */
-    output(pin, vcc, ground, volts = null) {
+    output(pin, vcc, ground, volts = null, ohms = 50) {
         const branch = this.branch(pin, ground);
-        return { set: level => { const supply = this.volts(vcc) - this.volts(ground); this.set(branch, level === null || supply < 2 ? 0 : 1 / 50, level ? volts ?? supply : 0); } };
+        return { branch, set: level => { const supply = this.volts(vcc) - this.volts(ground); this.set(branch, level === null || supply < 2 ? 0 : 1 / ohms, level ? volts ?? supply : 0); } };
     }
 
     after(time, run) { this.simulation.plan(this.now + time, run); }
@@ -79,17 +100,18 @@ class Terminal {
 }
 
 export class Simulation {
-    #time = 0; #active = null; #queue = new EventQueue(); #nets = new Map(); #wired = new Set(); #told = new Set(); #seed = 12345; #traces = new Map(); #probed = new Map(); #isStarted = false; #frameTime = 0;
+    #time = 0; #active = null; #queue = new EventQueue(); #nets = new Map(); #wired = new Set(); #told = new Set(); #seed = 12345; #traces = new Map(); #probed = new Map(); #isStarted = false; #frameTime = 0; #sources = []; #passed = new Map();
 
-    #halted = []; halted = null; network = new Network(); internet = new Internet(() => this.#time); air = new Air((time, run) => this.plan(this.now + time, run)); phone = new Phone(this.air, () => this.#time); busDevices = []; spiDevices = []; items = []; boards = [];
+    #halted = []; halted = null; network = new Network(() => this.now); internet = new Internet(() => this.#time); air = new Air((time, run) => this.plan(this.now + time, run)); phone = new Phone(this.air, () => this.#time); busDevices = []; spiDevices = []; items = []; boards = [];
     /** What has come from the serial ports and the warnings since the last frame. */
     serial = new Map(); warnings = []; words = []; #callers = new Map();
 
     /** @param circuit { parts: [{ id, type, properties, pins, firmware }], nets: [['part.pin', …], …], field } The firmware is an array of bytes; the field is what World takes, or null. */
-    constructor({ parts, nets, field = null }) {
-        this.world = field && new World(field, this);
-        const holes = new Set(parts.filter(part => part.type.startsWith('breadboard')).map(part => part.id)), isHole = pin => holes.has(pin.slice(0, pin.indexOf('.')));
+    constructor({ parts, nets, field = null, walker = null }) {
+        this.world = field && new World(field, this); this.walker = walker && new Walker(walker);
+        const holes = new Set(parts.filter(part => part.type.startsWith('breadboard') || part.type.includes('-shield')).map(part => part.id)), isHole = pin => holes.has(pin.slice(0, pin.indexOf('.')));
         for (const pins of nets) { const net = this.network.addNet(), isWired = pins.length > 1 && (!holes.size || pins.filter(pin => !isHole(pin)).length > 1); for (const pin of pins) { this.#nets.set(pin, net); if (isWired) this.#wired.add(pin); } }
+        this.routers = parts.filter(part => part.type === 'wifi-router').map(({ properties }) => ({ name: properties.network?.trim() ?? '', password: properties.password ?? '' })).filter(({ name }) => name);
         const supplies = this.#supply(parts);
         for (const part of parts) {
             const Device = devices[part.type];
@@ -99,12 +121,20 @@ export class Simulation {
             if (item.device.chip) this.boards.push(item.device);
         }
         for (const id of supplies) this.warn('shortCircuit', id);
+        this.network.onDue = (at, run) => this.plan(at, run);
         this.network.build().settle(0);
         for (const { device } of this.items) device.start?.();
-        this.world?.start();
+        this.world?.start(); if (this.walker) this.#walk();
         this.network.settle(0);
         this.#isStarted = true;
     }
+
+    /** The mechanics of the walking robot goes beside the circuit by its own steps. */
+    #walk() {
+        const { walker } = this, servos = new Map(this.items.filter(({ device }) => device.isHeld !== undefined).map(({ id, device }) => [id, device])), angleOf = id => { const servo = servos.get(id); return servo?.isHeld ? servo.angle : null; };
+        const step = at => { walker.go(angleOf); this.plan(at + walker.step, step); }; this.plan(walker.step, step);
+    }
+    dispose() { this.walker?.dispose(); this.walker = null; }
 
     /** The moment of what happens now. */
     get now() { return this.#active ? Math.max(this.#time, this.#active.chip.time) : this.#time; }
@@ -119,9 +149,10 @@ export class Simulation {
     #supply(parts) {
         const sources = [], broken = new Set(), { network } = this;
         for (const { id, type, supply, properties } of parts) {
-            if (supply) { const ground = this.netOf(id, supply.ground); network.fix(ground, 0); for (const [pin, volts] of Object.entries(supply.outputs)) sources.push({ id, plus: this.netOf(id, pin), minus: ground, volts }); }
-            if (type === 'battery') sources.push({ id, plus: this.netOf(id, '+'), minus: this.netOf(id, '-'), volts: properties.voltage });
+            if (supply) { const ground = this.netOf(id, supply.ground); network.fix(ground, 0); for (const [pin, volts] of Object.entries(supply.outputs)) sources.push({ id, plus: this.netOf(id, pin), minus: ground, volts, pins: [`${id}.${pin}`, `${id}.${supply.ground}`] }); }
+            if (type === 'battery') sources.push({ id, plus: this.netOf(id, '+'), minus: this.netOf(id, '-'), volts: properties.voltage, pins: [`${id}.+`, `${id}.-`] });
         }
+        this.#sources = sources;
         for (let left = sources; left.length;) {
             const rest = [];
             for (const source of left) {
@@ -175,6 +206,8 @@ export class Simulation {
     useField(field) { this.world?.use(field); this.settle(); }
     placeRobot(pose) { this.world?.place(pose); this.settle(); }
     placeThing(index, pose) { this.world?.placeThing(index, pose); this.settle(); }
+
+    moveWalker(action, [x, y]) { if (action === 'push') this.walker?.kick(x * PUSH, y * PUSH); else this.walker?.place(); }
 
     /** A live property has changed. */
     change(id, name, value) { const item = this.#find(id); if (!item) return; item.part.properties[name] = value; item.device.change?.(name); this.settle(); }
@@ -236,9 +269,27 @@ export class Simulation {
         return found;
     }
 
+    /** The mean current since the last frame out of the nets into every pin, in amperes; what is under a microampere is left out. */
+    #currents(time) {
+        const pins = {}, sums = new Map(), add = (pin, net, current) => { pins[pin] = (pins[pin] ?? 0) + current; sums.set(net, (sums.get(net) ?? 0) + current); };
+        for (const { id, io } of this.items) for (const { branch, a, b } of io.branches) {
+            const total = this.network.passed(branch, this.#time), before = this.#passed.get(branch) ?? 0; this.#passed.set(branch, total);
+            const current = time > 0 ? (total - before) / time : branch.current; if (Math.abs(current) > 1e-9) { add(`${id}.${a}`, branch.a, current); add(`${id}.${b}`, branch.b, -current); }
+        }
+        // A battery gives what the parts take from its net, and takes it back at its minus. The highest one goes first: the next ones carry its current, too.
+        for (const source of this.#sources.toSorted((x, y) => this.network.volts[y.plus] - this.network.volts[x.plus])) {
+            if (source.plus === source.minus) continue;
+            const given = (sums.get(source.plus) ?? 0) / (this.#sources.filter(item => item.plus === source.plus && !item.isCounted).length || 1); source.isCounted = true;
+            add(source.pins[0], source.plus, -given); add(source.pins[1], source.minus, given);
+        }
+        for (const source of this.#sources) source.isCounted = false;
+        for (const pin of Object.keys(pins)) if (Math.abs(pins[pin]) < 1e-6) delete pins[pin];
+        return pins;
+    }
+
     /** What has happened since the last frame, ready to be sent to the page. */
     frame() {
-        const seconds = (this.#time - this.#frameTime) / 1e9, parts = {}, volts = {}, traces = {};
+        const seconds = (this.#time - this.#frameTime) / 1e9, parts = {}, volts = {}, traces = {}, currents = this.#currents(this.#time - this.#frameTime);
         this.#frameTime = this.#time;
         for (const { id, io, device } of this.items) {
             const state = device.frame?.(seconds) ?? {};
@@ -249,6 +300,6 @@ export class Simulation {
         for (const [pin, trace] of this.#traces) if (trace.isOn) traces[pin] = trace.take();
         const serial = [...this.serial].map(([id, bytes]) => ({ id, bytes: Uint8Array.from(bytes) })), { warnings } = this;
         this.serial.clear(); this.warnings = [];
-        return { time: this.#time, parts, volts, traces, addresses: this.#addresses, serial, warnings, calls: this.internet.take(), radio: this.phone.view(), field: this.world?.frame() ?? null };
+        return { time: this.#time, parts, volts, currents, traces, addresses: this.#addresses, serial, warnings, calls: this.internet.take(), radio: this.phone.view(), field: this.world?.frame() ?? null, walker: this.walker?.frame() ?? null };
     }
 }

@@ -114,3 +114,10 @@ export class StepperDriver {
     }
     frame() { return { isOn: this.#isOn, parts: this.parts, isForward: this.#levels.DIR }; }
 }
+
+/** The expansion board with an A4988 in its socket: switches choose the parts of a step, and the board feeds the logic by itself. */
+export class DriverBoard extends StepperDriver {
+    constructor(io) { super(io); io.resistor('RESET', 'VDD', 1000); this.switches = ['MS1', 'MS2', 'MS3'].map(pin => io.branch(pin, 'VDD')); }
+    start() { this.change(); super.start(); }
+    change() { const count = { 1: [0, 0, 0], 2: [1, 0, 0], 4: [0, 1, 0], 8: [1, 1, 0], 16: [1, 1, 1] }[this.io.properties.parts]; this.switches.forEach((branch, i) => this.io.set(branch, count[i] ? .1 : 0)); }
+}

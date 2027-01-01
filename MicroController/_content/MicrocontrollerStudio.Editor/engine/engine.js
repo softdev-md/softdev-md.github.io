@@ -1,12 +1,17 @@
 // The engine of the editor. The .NET side owns the project and sends the circuit; the engine draws it, runs it and tells what the user does.
 import { Canvas } from './canvas.js';
+import { BlocksView } from './blocks/view.js';
 import { CodeView } from './code.js';
+import { RealBoard } from './usb/board.js';
 import { checkStop } from './debugger.js';
 import { Decoder } from './decode.js';
 import { FieldView } from './field/view.js';
+import { WalkerView } from './walker/view.js';
 import { MessageList } from './messages.js';
 import { keyOf } from './parts.js';
 import { messagesOf, shorten, signalOf } from './report.js';
+import { LONGEST, copyText, linkOf, projectOf } from './link.js';
+import { exportPicture } from './picture.js';
 import { Runner } from './runner.js';
 import { useUnits } from './units.js';
 import { Scene, pictureOf } from './scene.js';
@@ -16,17 +21,19 @@ import { Sound } from './sound.js';
 import * as storage from './storage.js';
 import { BOARD, Browser, OWNER, addressOf } from './web/browser.js';
 import { ask } from './web/http.js';
+import { readTheme } from './theme.js';
+import { showPictures } from './thumbnail.js';
 
 /** What works also while a program is being typed. */
-const CODE_KEYS = new Set(['F9', 'F10', 'F11', 'Shift+F11', 'Ctrl+S', 'Ctrl+B', 'Ctrl+Enter', 'Ctrl+K', 'F1', 'F5', 'Shift+F5']);
-const EDITABLE = 'input, textarea, select, [contenteditable="true"]', PROGRAMS = '.hex,.elf,.bin', SOURCES = '.ino,.h,.hpp,.cpp,.c,.S', PROJECTS = '.circuit,.json', MODAL = '.ant-modal-wrap:not([style*="display: none"])';
+const CODE_KEYS = new Set(['F9', 'F10', 'F11', 'Shift+F11', 'Ctrl+S', 'Ctrl+B', 'Ctrl+Enter', 'Ctrl+K', 'F1', 'F5', 'Shift+F5', 'Alt+Shift+F']);
+const EDITABLE = 'input, textarea, select, [contenteditable="true"]', PROGRAMS = '.hex,.elf,.bin,.uf2', SOURCES = '.ino,.h,.hpp,.cpp,.c,.S', PROJECTS = '.circuit,.json', MODAL = '.ant-modal-wrap:not([style*="display: none"])';
 
 /** The bytes of a text, or the bytes themselves when they are written as 0x01 ff. */
 const bytesOf = text => /^0x([\da-f]{2}[ ,]*)+$/i.test(text) ? Uint8Array.from(text.slice(2).match(/[\da-f]{2}/gi), item => parseInt(item, 16)) : new TextEncoder().encode(text);
 
 class Engine {
-    #dotnet; #catalog; #scene; #runner; #sound = new Sound(); #canvas = null; #scope = null; #serial = null; #code = null; #web = null; #webBoard = null; #webHome = null; #lines = new Map(); #line = 0; #calls = []; #isNewRun = false; #phone = null; #phoned = 0; #logs = new Map(); #traces = new Map(); #buses = new Map(); #addresses = {}; #messages = null; #shownBus = null; #seen = 0; #firmware = new Map(); #abort = new AbortController(); #loop = 0;
-    #state = 'stopped'; #speed = 1; #time = 0; #pace = 0; #shape = ''; #board = null; #isPlot = false; #inspected = null; #watched = null; #keys = new Set(); #held = new Map(); #dragged = null; #told = 0; #options = {}; #field = null; #fieldTool = 'select'; #robot = null; #trail = []; #selection = []; #epoch = 0; #loaded = 0; #stops = {}; #asked = 0; #answers = new Map(); #goal = null;
+    #dotnet; #catalog; #scene; #runner; #sound = new Sound(); #canvas = null; #scope = null; #serial = null; #code = null; #blocks = null; #usb = null; #codeSize = 0; #web = null; #webBoard = null; #webHome = null; #lines = new Map(); #line = 0; #calls = []; #isNewRun = false; #phone = null; #phoned = 0; #logs = new Map(); #traces = new Map(); #buses = new Map(); #addresses = {}; #messages = null; #shownBus = null; #seen = 0; #firmware = new Map(); #abort = new AbortController(); #loop = 0;
+    #state = 'stopped'; #speed = 1; #time = 0; #pace = 0; #shape = ''; #board = null; #isPlot = false; #inspected = null; #watched = null; #keys = new Set(); #held = new Map(); #dragged = null; #told = 0; #options = {}; #field = null; #walker = null; #walking = null; #fieldTool = 'select'; #robot = null; #trail = []; #selection = []; #epoch = 0; #loaded = 0; #stops = {}; #asked = 0; #answers = new Map(); #goal = null;
 
     constructor(dotnet, catalog) {
         this.#dotnet = dotnet; this.#catalog = new Map(catalog.map(item => [item.type, item])); this.#scene = new Scene(this.#catalog); this.#runner = new Runner(message => this.#receive(message));
@@ -41,11 +48,12 @@ class Engine {
         listen(window, 'dragleave', event => { if (!event.relatedTarget) document.body.classList.remove('is-dropping'); });
         listen(window, 'drop', event => { document.body.classList.remove('is-dropping'); if (event.dataTransfer?.files.length) { event.preventDefault(); const files = [...event.dataTransfer.files]; if (event.target.closest?.('.assistant')) this.#attach(files); else this.#take(files, this.#partUnder(event)); } });
         listen(document, 'visibilitychange', () => { if (document.hidden) this.#send('LeavingPage'); });
-        document.fonts.addEventListener?.('loadingdone', () => { if (this.#canvas) this.#canvas.isDirty = true; }, { signal: this.#abort.signal });
-        this.#loop = requestAnimationFrame(() => this.#tick());
+        document.fonts.addEventListener?.('loadingdone', () => { if (this.#canvas) this.#canvas.isDirty = true; showPictures(); }, { signal: this.#abort.signal });
+        listen(window, 'ms-theme', () => { readTheme(); for (const view of [this.#canvas, this.#field, this.#walker, this.#scope, this.#serial]) if (view) view.isDirty = true; showPictures(); });
+        showPictures(this.#catalog); this.#loop = requestAnimationFrame(() => this.#tick());
     }
 
-    dispose() { this.#abort.abort(); cancelAnimationFrame(this.#loop); this.#runner.dispose(); this.#sound.dispose(); this.#canvas?.dispose(); this.#scope?.dispose(); this.#serial?.dispose(); this.#field?.dispose(); this.#code?.dispose(); this.#web?.dispose(); this.#dotnet = null; }
+    dispose() { this.#abort.abort(); cancelAnimationFrame(this.#loop); this.#runner.dispose(); this.#sound.dispose(); this.#canvas?.dispose(); this.#scope?.dispose(); this.#serial?.dispose(); this.#field?.dispose(); this.#walker?.dispose(); this.#code?.dispose(); this.#blocks?.dispose(); this.#usb?.dispose(); this.#web?.dispose(); this.#dotnet = null; }
 
     #send(name, ...values) { return this.#dotnet?.invokeMethodAsync(name, ...values).catch(error => console.error(`${name}:`, error)); }
 
@@ -79,8 +87,8 @@ class Engine {
     setStops(json) { this.#stops = JSON.parse(json); this.#runner.send('stops', { stops: this.#stops }); }
 
     #structure() {
-        const { parts, nets, field } = this.#scene.circuit;
-        return JSON.stringify([Boolean(field), parts.map(({ id, type, properties }) => [id, type, this.#firmware.get(id)?.version ?? 0, (this.#catalog.get(type).properties ?? []).filter(item => !item.isLive && !['color', 'key', 'horn', 'background'].includes(item.name)).map(item => properties[item.name])]), nets]);
+        const { parts, nets, field, walker } = this.#scene.circuit;
+        return JSON.stringify([Boolean(field), walker, parts.map(({ id, type, properties }) => [id, type, this.#firmware.get(id)?.version ?? 0, (this.#catalog.get(type).properties ?? []).filter(item => !item.isLive && !['color', 'key', 'horn', 'background'].includes(item.name)).map(item => properties[item.name])]), nets]);
     }
 
     #probe(probes) { for (const pin of this.#traces.keys()) if (!probes.includes(pin)) this.#traces.delete(pin); for (const pin of probes) if (!this.#traces.has(pin)) this.#traces.set(pin, new Trace()); this.#runner.send('probe', { pins: probes }); }
@@ -114,9 +122,9 @@ class Engine {
     // ───────── Simulation
 
     #load() {
-        const { parts, nets, probes, field = null } = this.#scene.circuit;
+        const { parts, nets, probes, field = null, walker = null } = this.#scene.circuit;
         this.#forgetRobot(); this.#cut(); this.#shape = this.#structure(); this.#time = this.#pace = 0; this.#logs.clear(); this.#traces.clear(); this.#seen = 0; this.#addresses = {}; this.#showSerial(); this.#loaded++; this.#calls = []; this.#isNewRun = true; this.#forgetPhone();
-        this.#runner.send('load', { load: this.#loaded, circuit: { parts: parts.map(({ id, type, properties }) => { const item = this.#catalog.get(type); return { id, type, supply: item.supply, pins: item.pins.map(pin => pin.name), properties, firmware: this.#firmware.get(id)?.bytes ?? null, variables: this.#firmware.get(id)?.variables ?? null, lines: this.#firmware.get(id)?.lines ?? null }; }), nets, field }, probes, stops: this.#stops, speed: this.#speed });
+        this.#runner.send('load', { load: this.#loaded, circuit: { parts: parts.map(({ id, type, properties }) => { const item = this.#catalog.get(type); return { id, type, supply: item.supply, pins: item.pins.map(pin => pin.name), properties, firmware: this.#firmware.get(id)?.bytes ?? null, variables: this.#firmware.get(id)?.variables ?? null, lines: this.#firmware.get(id)?.lines ?? null }; }), nets, field, walker }, probes, stops: this.#stops, speed: this.#speed });
         this.#probe(probes); for (const decoder of this.#buses.values()) decoder.reset(); if (this.#inspected) this.#runner.send('inspect', { part: this.#inspected }); if (this.#watched) this.#runner.send('watch', { part: this.#watched });
     }
 
@@ -126,7 +134,7 @@ class Engine {
 
     play() { if (this.#state === 'running') return; try { this.#sound.start(); } catch { /* there is no sound device */ } if (this.#state === 'stopped') this.#load(); this.#runner.send('play'); this.#setState('running'); }
     pause() { if (this.#state !== 'running') return; this.#runner.send('pause'); this.#sound.stop(); this.#setState('paused'); }
-    stop() { if (this.#state === 'stopped') return; this.#cut(); this.#runner.send('unload'); this.#loaded++; this.#forgetPhone(); this.#forgetRobot(); this.#sound.stop(); this.#scene.states = {}; this.#scene.volts = {}; this.#time = 0; this.#showTime(); this.#setState('stopped'); }
+    stop() { if (this.#state === 'stopped') return; this.#cut(); this.#runner.send('unload'); this.#loaded++; this.#forgetPhone(); this.#forgetRobot(); this.#sound.stop(); this.#scene.states = {}; this.#scene.volts = {}; this.#scene.useCurrents(null); this.#time = 0; this.#showTime(); this.#setState('stopped'); }
     restart() { if (this.#state === 'stopped') this.play(); else this.#runAgain(); }
     /** Goes forward by some microseconds. */
     step(microseconds) { if (this.#state === 'running') this.pause(); if (this.#state === 'stopped') { this.#load(); this.#setState('paused'); } this.#runner.send('step', { time: microseconds * 1000 }); }
@@ -147,12 +155,12 @@ class Engine {
         const { frame, speed, frequency } = message; this.#time = frame.time; this.#pace = speed;
         // A large picture comes only when it has changed.
         for (const [id, state] of Object.entries(frame.parts)) if (state.isSame) state.pixels = this.#scene.states[id]?.pixels ?? null;
-        this.#scene.states = frame.parts; this.#scene.volts = frame.volts;
+        this.#scene.states = frame.parts; this.#scene.volts = frame.volts; this.#scene.useCurrents(frame.currents);
         for (const [pin, points] of Object.entries(frame.traces)) this.#traces.get(pin)?.add(points);
         this.#addresses = frame.addresses; this.#seen = frame.time; for (const decoder of this.#buses.values()) decoder.advance(frame.time);
         for (const { id, bytes } of frame.serial) { let log = this.#logs.get(id); if (!log) this.#logs.set(id, log = new SerialLog()); const text = log.add(bytes); if (id === this.#board) { if (this.#serial && this.#serial.log !== log) this.#showSerial(); else this.#serial?.add(text); } }
         this.#sound.play(frame.parts); if (this.#canvas) this.#canvas.isDirty = true; this.#scope?.advance(frame.time);
-        this.#visit(frame.parts[this.#webBoard]); this.#follow(frame.field);
+        this.#visit(frame.parts[this.#webBoard]); this.#follow(frame.field); if (frame.walker) { this.#walking = frame.walker; if (this.#walker) this.#walker.isDirty = true; }
         if (frame.warnings.length) this.#send('Warned', frame.warnings);
         if (frame.details && frame.details.part === this.#inspected) this.#send('Inspected', frame.details.part, frame.details.state);
         if (frame.variables && frame.variables.part === this.#watched) this.#send('Watched', frame.variables.part, frame.variables.state);
@@ -170,7 +178,7 @@ class Engine {
         if (!robot) return; this.#robot = robot; if (this.#field) this.#field.isDirty = true;
         const last = this.#trail.at(-1); if (!last || Math.hypot(last[0] - robot.x, last[1] - robot.y) > .5) { this.#trail.push([robot.x, robot.y]); if (this.#trail.length > 6000) this.#trail.splice(0, 1000); }
     }
-    #forgetRobot() { this.#robot = null; this.#trail = []; if (this.#field) this.#field.isDirty = true; }
+    #forgetRobot() { this.#walking = null; if (this.#walker) this.#walker.isDirty = true; this.#robot = null; this.#trail = []; if (this.#field) this.#field.isDirty = true; }
 
     #forgetPhone() { this.#phone = null; this.#send('PhoneChanged', null); }
 
@@ -179,7 +187,7 @@ class Engine {
         for (const element of document.querySelectorAll('[data-time]')) if (element.textContent !== text) element.textContent = text;
     }
 
-    #tick() { this.#loop = requestAnimationFrame(() => this.#tick()); this.#canvas?.draw(); this.#field?.draw(); this.#scope?.draw(); if (this.#messages?.element.isConnected === false) { this.#messages.dispose(); this.#messages = null; } this.#messages?.draw(); if (this.#serial?.isDirty) this.#serial.draw(); }
+    #tick() { this.#loop = requestAnimationFrame(() => this.#tick()); this.#canvas?.draw(); this.#field?.draw(); this.#walker?.draw(); this.#scope?.draw(); this.#usb?.draw(); if (this.#messages?.element.isConnected === false) { this.#messages.dispose(); this.#messages = null; } this.#messages?.draw(); if (this.#serial?.isDirty) this.#serial.draw(); }
 
     // ───────── Panels
 
@@ -205,7 +213,9 @@ class Engine {
 
     /** Takes the words of the units: { 'V': 'В', … } and the decimal sign of the language. */
     setUnits(words, decimal) { useUnits(words, decimal); if (this.#canvas) this.#canvas.isDirty = true; if (this.#scope) this.#scope.isDirty = true; }
-    setView(options) { this.#options = options; if (this.#canvas) { Object.assign(this.#canvas.options, options); this.#canvas.isDirty = true; } }
+    setView(options) { this.#options = { ...this.#options, ...options }; if (this.#canvas) { Object.assign(this.#canvas.options, options); this.#canvas.isDirty = true; } }
+    /** Tells how the next wire looks: its colour, or null when the pins decide, and its size. */
+    useWire(color, size) { this.#options = { ...this.#options, wireColor: color, wireSize: size }; if (this.#canvas) Object.assign(this.#canvas.options, this.#options); }
     fit() { this.#canvas?.fit(); }
     zoom(factor) { this.#canvas?.zoomAt(factor); }
     setZoom(scale) { this.#canvas?.setZoom(scale); }
@@ -230,6 +240,12 @@ class Engine {
     /** Puts the robot, or a thing by its number, into another place while the circuit runs. */
     putOnField(pose, thing = null) { if (thing === null) this.#trail = []; this.#runner.send('robot', { pose, thing }); }
     removeFromField() { this.#field?.remove(); }
+    attachWalker(element) { this.#walker?.dispose(); this.#walker = new WalkerView(element, { live: () => this.#walking }); }
+    detachWalker() { this.#walker?.dispose(); this.#walker = null; }
+    /** The camera comes closer, or goes back to its usual place with 0. */
+    zoomWalker(factor) { if (factor) this.#walker?.zoom(factor); else this.#walker?.reset(); }
+    /** A hand puts the walking robot on its feet, 'place', or pushes it away from the person, 'push'. */
+    moveWalker(action) { this.#runner.send('walker', { action, way: this.#walker?.ahead ?? [0, 1] }); }
     zoomField(factor) { if (factor) this.#field?.zoomAt(factor); else this.#field?.fit(); }
 
     attachScope(element) {
@@ -247,6 +263,20 @@ class Engine {
     zoomScope(factor) { this.#scope?.zoom(factor); }
     followScope(isFollowing) { this.#scope?.follow(isFollowing); }
 
+    attachUsb(output, plot) { this.#usb ??= new RealBoard({ changed: state => this.#send('UsbChanged', state) }); this.#usb.attach(output, plot); }
+    detachUsb() { this.#usb?.detach(); }
+    useUsb(isPlot) { this.#usb?.use(isPlot); }
+    clearUsb() { this.#usb?.clear(); }
+    saveUsb(name) { return this.#download(new Blob([this.#usb?.log.text ?? ''], { type: 'text/plain;charset=utf-8' }), name); }
+    chooseUsb() { return this.#usb?.choose() ?? false; }
+    openUsb(isOther) { return this.#usb?.connect(isOther); }
+    closeUsb() { return this.#usb?.disconnect(); }
+    resetUsb() { return this.#usb?.reset(); }
+    setUsb(baudRate, dataBits, stopBits, parity, dtr, rts) { return this.#usb?.set({ baudRate, dataBits, stopBits, parity }, dtr, rts); }
+    sendUsb(text) { return this.#usb?.send(text) ?? false; }
+    /** Writes a program into the real board. @param image The memory as base64. @param processor The processor that it was built for. */
+    writeUsb(image, processor) { return this.#usb?.write(image, processor) ?? false; }
+
     attachSerial(output, plot) { this.#serial?.dispose(); this.#serial = new SerialView(output, plot); this.#showSerial(); }
     detachSerial() { this.#serial?.dispose(); this.#serial = null; }
     #showSerial() { this.#serial?.show(this.#logs.get(this.#board) ?? null, this.#isPlot); }
@@ -255,8 +285,14 @@ class Engine {
     sendSerial(text) { if (this.#state === 'stopped' || !this.#board) return false; this.#runner.send('send', { part: this.#board, bytes: new TextEncoder().encode(text) }); return true; }
     saveSerial(name) { return this.#download(new Blob([this.#logs.get(this.#board)?.text ?? ''], { type: 'text/plain;charset=utf-8' }), name); }
 
-    attachCode(element) { this.#code?.dispose(); this.#code = new CodeView(element, { typed: (key, text, stops, conditions) => this.#send('CodeTyped', ...key.split('\n'), text, stops, conditions), toggled: (key, line) => this.#send('StopToggled', ...key.split('\n'), line), asked: (key, line) => this.#send('ConditionAsked', ...key.split('\n'), line) }); }
+    attachCode(element) { this.#code?.dispose(); this.#code = new CodeView(element, { typed: (key, text, stops, conditions) => this.#send('CodeTyped', ...key.split('\n'), text, stops, conditions), toggled: (key, line) => this.#send('StopToggled', ...key.split('\n'), line), asked: (key, line) => this.#send('ConditionAsked', ...key.split('\n'), line), sized: step => this.#send('CodeSized', step) }); this.#code.setSize(this.#codeSize); }
     detachCode() { this.#code?.dispose(); this.#code = null; }
+    attachBlocks(element) { this.#blocks?.dispose(); this.#blocks = new BlocksView(element, { changed: (part, blocks, text) => this.#send('BlocksChanged', part, blocks, text), lineChosen: line => this.#send('BlockLineChosen', line) }); }
+    detachBlocks() { this.#blocks?.dispose(); this.#blocks = null; }
+    /** Shows the blocks of a board. @param blocks The program of blocks as JSON, or null. @param text The main file. @param board The type of the board. */
+    showBlocks(part, blocks, text, board, language) { this.#blocks?.show(part, blocks, text, board, language); }
+    fitBlocks() { this.#blocks?.fit(); }
+
     /**
      * Shows a file of the sketch of a board.
      * @param marks The messages of the compiler: [{ line, column, isError, text }]. @param stops The lines with stops. @param conditions Their conditions, an empty text where there is none. @param here The line where the board stands, or 0. @param caller The line of the chosen call, or 0.
@@ -264,6 +300,10 @@ class Engine {
     showCode(part, file, text, marks, stops, conditions, here, caller) { this.#code?.show(part + '\n' + file, text, marks, stops, conditions, here, caller); }
     /** Puts a stop at the line of the caret, or takes it away. */
     toggleStop() { this.#code?.toggleStop(); }
+    /** Puts the lines of the shown file in order, or makes its chosen lines a comment. */
+    formatCode() { return this.#code?.format() ?? false; }
+    commentCode() { this.#code?.comment(); }
+    setCodeSize(size) { this.#codeSize = size; this.#code?.setSize(size); }
     /** Asks for the condition of the stop at the line of the caret. */
     askStop() { this.#code?.askStop(); }
     /** Looks at the condition of a stop: { code, name } when something is wrong with it, or null. */
@@ -368,6 +408,8 @@ class Engine {
             if (pressed.length) { event.preventDefault(); event.stopPropagation(); if (!event.repeat && !this.#held.has(event.code)) { this.#held.set(event.code, pressed); for (const key of pressed) this.#runner.send('input', { ...key, value: true }); } return; }
         }
         if (this.#field && event.target === this.#field.canvas && !isCommand && this.#field.key(name)) { event.preventDefault(); event.stopPropagation(); return; }
+        if (this.#walker && event.target === this.#walker.canvas && !isCommand && this.#walker.key(name)) { event.preventDefault(); event.stopPropagation(); return; }
+        if (this.#blocks?.element.contains(event.target) && !event.target.closest('input, select')) { if (this.#blocks.isBusy) return; if (this.#blocks.key(combination)) { event.preventDefault(); event.stopPropagation(); return; } }
         if (!this.#keys.has(combination)) return;
         event.preventDefault(); event.stopPropagation(); if (isCode) this.#code?.flush();
         if (event.target.closest?.('button, [role="menuitem"], [role="tab"]') && name === 'Space') event.target.blur();
@@ -396,7 +438,13 @@ class Engine {
     async pickProject() { const [file] = await chooseFiles(PROJECTS); if (file) await this.#take([file], null); }
 
     saveText(name, text, type = 'application/json') { return this.#download(new Blob([text], { type }), name); }
-    async savePicture(name) { const address = pictureOf(this.#catalog, this.#scene.circuit, 1920, 1200, this.#scene.states); if (address) await this.#download(await (await fetch(address)).blob(), name); return address !== null; }
+    /** Saves the circuit as a picture, see `exportPicture`. */
+    async savePicture(name, options) { const file = await exportPicture({ catalog: this.#catalog, circuit: this.#scene.circuit, states: this.#scene.states }, options); if (file) await this.#download(file, name); return file !== null; }
+
+    /** Copies a link with the project in it; gives its length, 0 when the browser has not let it into the clipboard, or -1 when it is too long. @param page The address of the editor; null for this page. */
+    async copyLink(json, page) { const link = await linkOf(json, page ?? location.href); return link.length > LONGEST ? -1 : await copyText(link) ? link.length : 0; }
+    /** The project that the address of the page has brought, or null. A link that is opened on this page later loads it again. */
+    async takeLink() { addEventListener('hashchange', () => { if (location.hash.startsWith('#project=')) location.reload(); }, { once: true }); try { const json = await projectOf(location.href); if (json) history.replaceState(null, '', location.pathname + location.search); return json; } catch { return ''; } }
 
     async #download(blob, name) {
         // In the application for Windows and Android the .NET side writes the file; a browser downloads it.

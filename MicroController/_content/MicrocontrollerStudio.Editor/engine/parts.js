@@ -1,214 +1,127 @@
 // How the parts look. A drawing gets the canvas in the units of the part, its properties and what the simulation says about it.
+import { boards } from './drawings/boards.js';
+import { controls, drivers, pixel } from './drawings/controls.js';
+import { electric, logicChip } from './drawings/electric.js';
+import { DIALS, GROUND, KEYS, instruments, plank, sockets } from './drawings/instruments.js';
+import { servoDrivers } from './drawings/servo-driver.js';
+import { bits, cable, chip, darker, hole, holes, knob, lamp, leg, metal, module, paler, plastic, quartz, regulator, round, scale, screw, screws, shaft, sheen, spikes, twoLegs, wheel } from './drawings/material.js';
+import { LIGHTS, METAL, MONO, Pen, labels, mix, ohms } from './drawings/pen.js';
 import { quantity } from './units.js';
+import { beside, colors } from './theme.js';
 
-export const LIGHTS = { red: '#ff4b3e', orange: '#ff9326', yellow: '#ffe04a', green: '#42e66c', blue: '#4b8dff', white: '#f4f7ff' };
-const FONT = 'Inter, "Segoe UI", sans-serif', MONO = '"JetBrains Mono", Consolas, monospace', METAL = '#c9ced6', GOLD = '#d9b65a', BLACK = '#1d1f23';
+export { LIGHTS, mix, ohms };
 
-/** The canvas with short names for what the drawings do all the time. */
-class Pen {
-    constructor(context) { this.c = context; }
-    box(x, y, w, h, radius, fill, stroke, line = 1) { const { c } = this; c.beginPath(); c.roundRect(x, y, w, h, radius); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = line; c.stroke(); } }
-    dot(x, y, radius, fill, stroke, line = 1) { const { c } = this; c.beginPath(); c.arc(x, y, radius, 0, Math.PI * 2); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = line; c.stroke(); } }
-    path(d, fill, stroke, line = 1) { const { c } = this, path = new Path2D(d); if (fill) { c.fillStyle = fill; c.fill(path); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = line; c.lineCap = c.lineJoin = 'round'; c.stroke(path); } }
-    text(text, x, y, size = 7, color = '#fff', { align = 'center', weight = 500, font = FONT, turn = 0 } = {}) {
-        const { c } = this; c.save(); c.translate(x, y); if (turn) c.rotate(turn * Math.PI / 180);
-        c.font = `${weight} ${size}px ${font}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillStyle = color; c.fillText(text, 0, 0); c.restore();
+const breadboard = (pen, d) => pen.still(d.type, d, pen => {
+    const isRail = ({ name }) => name.length > 2 && (name[1] === '+' || name[1] === '-'), rail = name => d.pins.find(pin => pin.name === name), { width: w, height: h } = d;
+    plank(pen, d, 5); pen.box(4, 109.5, w - 8, 11, 1, pen.fade(0, 109, 0, 121, GROUND.slot, GROUND.low)); for (const y of [49, 181]) { pen.path(`M1 ${y}H${w - 1}`, null, GROUND.line, .9); pen.path(`M1 ${y + 1}H${w - 1}`, null, GROUND.shine, .6); }
+    for (const [name, y, color] of [['t+1', 12, '#e2453c'], ['t-1', 38, '#3f7ee8'], ['b+1', 192, '#e2453c'], ['b-1', 218, '#3f7ee8']]) {
+        const { x, y: at } = rail(name); pen.c.fillStyle = color; pen.c.fillRect(x - 4, y - .6, w - 2 * x + 8, 1.2);
+        for (const place of [x - 11, w - x + 11]) pen.text(name[1] === '+' ? '+' : '−', place, at, 9, color, { weight: 700 });
     }
-    /** Light around a lamp; the power is 0 to 1. */
-    glow(x, y, radius, color, power) {
-        if (power < .02) return;
-        const { c } = this, shade = c.createRadialGradient(x, y, 0, x, y, radius);
-        shade.addColorStop(0, color); shade.addColorStop(1, 'transparent');
-        c.save(); c.globalAlpha = Math.min(1, power); c.globalCompositeOperation = 'lighter'; c.fillStyle = shade; c.fillRect(x - radius, y - radius, radius * 2, radius * 2); c.restore();
-    }
-    pads(pins, color = GOLD) { for (const { x, y } of pins) this.dot(x, y, 2.6, '#0006', color, 1.6); }
-    header(pins, isVertical = false) {
-        const xs = pins.map(pin => pin.x), ys = pins.map(pin => pin.y), x = Math.min(...xs) - 5, y = Math.min(...ys) - 5;
-        this.box(x, y, Math.max(...xs) - x + 5, Math.max(...ys) - y + 5, 1, '#16171a', '#000', .5);
-        for (const pin of pins) this.box(pin.x - 2, pin.y - 2, 4, 4, .5, '#3b3d42');
-        return isVertical;
-    }
-    small(x, y, color, power) { this.box(x - 3, y - 1.8, 6, 3.6, .8, power > .05 ? color : '#d8dcc8'); this.glow(x, y, 13, color, power); }
-}
-
-/** Mixes two colours '#rrggbb'. */
-export const mix = (a, b, t) => { const part = (color, i) => parseInt(color.slice(1 + i * 2, 3 + i * 2), 16); return '#' + [0, 1, 2].map(i => Math.round(part(a, i) + (part(b, i) - part(a, i)) * t).toString(16).padStart(2, '0')).join(''); };
-
-const labels = (pen, pins, { side, size = 6, color = '#eaf7f7', mark = new Set(), names = {} }) => {
-    for (const { name, x, y } of pins) {
-        const text = (mark.has(name) ? '~' : '') + (names[name] ?? name.replace(/\.\d$/, ''));
-        if (side === 'down') pen.text(text, x, y + 9, size, color, { align: 'left', turn: 90 });
-        else if (side === 'up') pen.text(text, x, y - 9, size, color, { align: 'left', turn: -90 });
-        else pen.text(text, x + (side === 'right' ? 9 : -9), y, size, color, { align: side === 'right' ? 'left' : 'right' });
-    }
-};
-const PWM = new Set(['3', '5', '6', '9', '10', '11']);
-
-const module = (pen, d, color, radius = 4) => pen.box(0, 0, d.width, d.height, radius, color, mix(color, '#000000', .35), 1.2);
-const holes = (pen, d, inset = 7, radius = 3.4) => { for (const x of [inset, d.width - inset]) for (const y of [inset, d.height - inset]) pen.dot(x, y, radius, '#141417', '#c9b36a', 1); };
-
-/** A breadboard; the holes are many and always the same, so they are one path. */
-const HOLES = new WeakMap();
-const breadboard = (pen, d) => {
-    const { c } = pen, isRail = ({ name }) => name.length > 2 && (name[1] === '+' || name[1] === '-'), rail = name => d.pins.find(pin => pin.name === name);
-    let path = HOLES.get(d); if (!path) { path = new Path2D(); for (const { x, y } of d.pins) path.roundRect(x - 2.2, y - 2.2, 4.4, 4.4, 1); HOLES.set(d, path); }
-    pen.box(0, 0, d.width, d.height, 5, '#3d4149', '#0c0d0f', 1.2); pen.box(8, 109, d.width - 16, 12, 2, '#2f3238');
-    for (const [name, y, color] of [['t+1', 12, '#f0524f'], ['t-1', 38, '#5b9dff'], ['b+1', 192, '#f0524f'], ['b-1', 218, '#5b9dff']]) {
-        const { x, y: at } = rail(name); c.fillStyle = color; c.fillRect(x - 4, y - .6, d.width - 2 * x + 8, 1.2);
-        for (const place of [x - 11, d.width - x + 11]) pen.text(name[1] === '+' ? '+' : '−', place, at, 9, color, { weight: 700 });
-    }
-    c.fillStyle = '#17181b'; c.fill(path); c.strokeStyle = '#5a5f6a'; c.lineWidth = .5; c.stroke(path);
+    sockets(pen, d);
     for (const { name, x, y } of d.pins) {
         if (isRail({ name })) continue;
-        if (name.endsWith('1') && name.length === 2) for (const place of [x - 10, d.width - x + 10]) pen.text(name[0], place, y, 5.5, '#a4a9b4');
-        const column = Number(name.slice(1)); if ((name[0] === 'a' || name[0] === 'j') && (column === 1 || column % 5 === 0)) pen.text(column, x, name[0] === 'a' ? y - 9 : y + 9, 5, '#a4a9b4');
+        if (name.endsWith('1') && name.length === 2) for (const place of [x - 10, w - x + 10]) pen.text(name[0], place, y, 5.5, GROUND.ink, { weight: 600 });
+        const column = Number(name.slice(1)); if ((name[0] === 'a' || name[0] === 'j') && (column === 1 || column % 5 === 0)) pen.text(column, x, name[0] === 'a' ? y - 9 : y + 9, 5, GROUND.ink, { weight: 600 });
     }
-};
+});
 
-/** A development board with a module of Espressif: the USB on the left, the antenna on the right. */
-const espressif = (pen, d, s, { board, chip, x, names }) => {
-    const middle = d.height / 2, right = d.width;
-    pen.box(0, 0, right, d.height, 4, board, '#000', 1.2);
-    pen.box(-8, middle - 11, 26, 22, 2, METAL, '#8f959f');
-    pen.box(x, middle - 28, right - x + 4, 56, 1.5, '#101215', '#000'); pen.box(x + 5, middle - 24, right - x - 32, 48, 2, METAL, '#8f959f');
-    pen.path(`M${right - 20} ${middle - 22}h18v9h-14v9h14v9h-14v9h14v9h-18`, null, GOLD, 1.8);
-    pen.text(chip, x + 5 + (right - x - 32) / 2, middle - 4, 7.5, '#3b4048', { weight: 700 }); pen.text('ESPRESSIF', x + 5 + (right - x - 32) / 2, middle + 8, 4.6, '#5b626c');
-    pen.pads(d.pins);
-    for (const { name, x: at, y } of d.pins) { const text = names[name] ?? name.replace(/\.\d$/, ''); pen.text(text, at, y < middle ? 20 : d.height - 20, text.length > 2 ? 3.9 : 4.8, '#e8eaee'); }
-    for (const [y, name, isDown] of [[middle - 21, names.EN, s?.isHeld], [middle + 21, 'BOOT', s?.isBoot]]) { pen.box(30, y - 6, 14, 12, 2, '#d4d8de', '#8b919b'); pen.dot(37, y, isDown ? 3 : 3.8, '#23262c', '#0b0c0e'); pen.text(name, 47, y, 4.6, '#aeb4bd', { align: 'left' }); }
-    pen.small(52, middle, '#ffd23e', s?.isSending ? .9 : 0); pen.small(62, middle, '#8dff9e', s?.isReceiving ? .9 : 0);
-    if (s?.isStopped) pen.box(0, 0, right, d.height, 4, null, '#ff5b52', 2);
-};
+/** Boards without pins of their own that are pieces of other parts. */
+const STRIP = { type: 'strip', width: 21, height: 70, pins: [] }, DRIVER = { type: 'driver', width: 62, height: 98, pins: [] };
+const piece = (pen, d, x, y, color) => { pen.c.save(); pen.c.translate(x, y); module(pen, d, color, 2); pen.c.restore(); };
 
 const drawings = {
-    'arduino-uno'(pen, d, p, s) {
-        pen.path('M6 0H272L280 8V42L290 52V188L280 198V204Q280 210 274 210H6Q0 210 0 204V6Q0 0 6 0Z', '#0b7f88', '#064f55', 1.4);
-        pen.box(-14, 38, 58, 44, 2, METAL, '#8f959f'); pen.box(-14, 44, 50, 32, 1, '#dfe3e8');
-        pen.box(-8, 146, 52, 34, 2, '#202226', '#000'); pen.box(-8, 152, 14, 22, 1, '#101114');
-        const top = d.pins.filter(pin => pin.y < 100), bottom = d.pins.filter(pin => pin.y > 100), split = (pins, x) => [pins.filter(pin => pin.x < x), pins.filter(pin => pin.x > x)];
-        for (const group of [...split(top, 190), ...split(bottom, 210)]) pen.header(group);
-        labels(pen, top, { side: 'down', mark: PWM, names: { 0: 'RX 0', 1: 'TX 1' } }); labels(pen, bottom, { side: 'up' });
-        pen.text('DIGITAL (PWM ~)', 222, 36, 6, '#bfe9ea'); pen.text('POWER', 172, 168, 6, '#bfe9ea'); pen.text('ANALOG IN', 246, 168, 6, '#bfe9ea');
-        pen.box(128, 108, 146, 34, 2, BLACK, '#000'); pen.dot(136, 125, 3.5, '#0c0d0f'); for (let i = 0; i < 14; i++) for (const y of [104, 142]) pen.box(132 + i * 10.2, y, 4, 4, .5, '#aab0b9');
-        pen.text('ATMEGA328P', 205, 125, 9, '#9aa1ab', { font: MONO });
-        pen.box(74, 92, 30, 13, 6.5, METAL, '#8f959f'); pen.text('16.000', 89, 98.5, 5.5, '#555b64', { font: MONO });
-        pen.text('UNO', 160, 72, 22, '#f3ffff', { weight: 700 }); pen.text('R3', 192, 77, 9, '#bfe9ea', { weight: 600 });
-        pen.box(56, 12, 20, 20, 2, '#d4d8de', '#8b919b'); pen.dot(66, 22, s?.isHeld ? 5 : 6, s?.isHeld ? '#8a2b26' : '#c23a33', '#7a211c'); pen.text('RESET', 66, 38, 5, '#bfe9ea');
-        pen.small(112, 56, '#ffd23e', s?.led ?? 0); pen.text('L', 102, 56, 6); pen.small(112, 68, '#ffd23e', s?.isSending ? .9 : 0); pen.text('TX', 100, 68, 6); pen.small(112, 80, '#ffd23e', s?.isReceiving ? .9 : 0); pen.text('RX', 100, 80, 6);
-        pen.small(262, 56, '#4cf07a', s ? .8 : 0); pen.text('ON', 250, 56, 6);
-        if (s?.isStopped) pen.box(128, 108, 146, 34, 2, null, '#ff5b52', 2);
-    },
-    'arduino-nano'(pen, d, p, s) {
-        pen.box(0, 0, 180, 80, 3, '#0a6f8e', '#064459', 1.2); pen.box(-10, 26, 34, 28, 2, METAL, '#8f959f');
-        pen.pads(d.pins); const top = d.pins.filter(pin => pin.y < 40), bottom = d.pins.filter(pin => pin.y > 40), names = { RESET: 'RST', 'RESET.2': 'RST', AREF: 'REF', 0: 'RX', 1: 'TX' };
-        for (const { name, x } of top) pen.text(names[name] ?? (PWM.has(name) ? `~${name}` : name.replace(/\.\d$/, '')), x, 18.5, 4.6); for (const { name, x } of bottom) pen.text(names[name] ?? name.replace(/\.\d$/, ''), x, 61.5, 4.6);
-        pen.c.save(); pen.c.translate(82, 40); pen.c.rotate(Math.PI / 4); pen.box(-12, -12, 24, 24, 1.5, BLACK, '#000'); pen.c.restore();
-        pen.box(112, 33, 14, 14, 2, '#d4d8de', '#8b919b'); pen.dot(119, 40, s?.isHeld ? 3.6 : 4.4, '#f3f4f6', '#8b919b'); pen.text('NANO', 42, 40, 9, '#f3ffff', { weight: 700 });
-        pen.small(140, 33, '#ffd23e', s?.led ?? 0); pen.small(140, 47, '#4cf07a', s ? .8 : 0); pen.small(152, 33, '#ffd23e', s?.isSending ? .9 : 0); pen.small(152, 47, '#ffd23e', s?.isReceiving ? .9 : 0);
-        if (s?.isStopped) pen.box(0, 0, 180, 80, 3, null, '#ff5b52', 2);
-    },
-    'esp32-devkit'(pen, d, p, s) {
-        espressif(pen, d, s, { board: '#1b1d22', chip: 'ESP-WROOM-32', x: 92, names: { 1: 'TX', 3: 'RX', 36: 'VP', 39: 'VN', EN: 'EN' } });
-        pen.small(62, 40, '#4b8dff', s?.led ?? 0); pen.small(62, 70, '#ff4b3e', s ? .8 : 0);
-    },
-    'esp32-s3-devkit'(pen, d, p, s) {
-        espressif(pen, d, s, { board: '#17191e', chip: 'ESP32-S3', x: 142, names: { 43: 'TX', 44: 'RX', EN: 'RST' } });
-        const color = '#' + (s?.rgb ?? 0).toString(16).padStart(6, '0'), peak = Math.max(...[1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))), full = peak ? '#' + [1, 3, 5].map(i => Math.round(parseInt(color.slice(i, i + 2), 16) * 255 / peak).toString(16).padStart(2, '0')).join('') : '#e9ecef';
-        pen.box(82, 50, 10, 10, 1, '#f4f6f8', '#aab0b9'); pen.dot(87, 55, 3.2, full); pen.glow(87, 55, 22, full, (peak / 255) ** .5); pen.small(104, 55, '#ff4b3e', s ? .8 : 0);
-    },
+    ...boards, ...electric, ...controls, ...drivers, ...servoDrivers, ...instruments,
     battery(pen, d, p) {
-        pen.box(0, 3, 112, 54, 6, '#23262c', '#0d0e10', 1.4); pen.box(0, 3, 30, 54, [6, 0, 0, 6], '#e0a63a');
-        pen.text(quantity(+p.voltage.toFixed(1), 'V'), 66, 30, 16, '#f4f5f7', { weight: 700 }); pen.text('+', 104, 20, 12, '#ff7b74', { weight: 700 }); pen.text('−', 104, 40, 12, '#c3c8d0', { weight: 700 });
-        pen.path('M112 20H120', null, '#f0524f', 3); pen.path('M112 40H120', null, '#8a9099', 3);
+        for (const [y, color] of [[20, '#e8433a'], [40, '#3d4048']]) cable(pen, `M108 ${y}H119`, color); pen.shadow(0, 3, 110, 54, 6, 2.4); pen.box(0, 3, 110, 54, 5, pen.fade(0, 3, 0, 57, '#1b1c20', [.12, '#6b6f79'], [.3, '#33363d'], [.8, '#1d1f23'], '#08090a'), '#050506', 1); pen.box(0, 3, 30, 54, [5, 0, 0, 5], pen.fade(0, 3, 0, 57, '#9c6e14', [.12, '#ffe9a8'], [.3, '#e3ae37'], [.8, '#b07d17'], '#6e4b08')); pen.box(105, 3, 5, 54, [0, 5, 5, 0], sheen(pen, 105, 3, 5, 54));
+        pen.text(quantity(+p.voltage.toFixed(1), 'V'), 64, 31, 16, '#fff', { weight: 800 }); pen.text('+', 97, 20, 12, '#ff8a82', { weight: 700 }); pen.text('−', 97, 40, 12, '#dfe3ea', { weight: 700 });
     },
     l298n(pen, d, p, s) {
-        module(pen, d, '#a8242c'); holes(pen, d);
-        pen.box(45, 12, 80, 46, 2, '#17181b', '#000'); for (let i = 0; i < 9; i++) pen.box(48 + i * 8.6, 12, 4, 46, 1, '#2b2d32');
-        pen.box(56, 62, 58, 20, 1, BLACK, '#000'); pen.text('L298N', 85, 72, 9, '#9aa1ab', { font: MONO });
-        const block = (x, y, w, h) => pen.box(x, y, w, h, 1.5, '#2f7fd6', '#1c4f88');
-        block(0, 48, 20, 44); block(150, 48, 20, 44); block(8, 150, 64, 20);
-        for (const pin of d.pins) if (pin.x === 0 || pin.x === 170 || pin.x < 70) pen.dot(pin.x === 0 ? 9 : pin.x === 170 ? 161 : pin.x, pin.y === 170 ? 160 : pin.y, 4.4, '#c9ced6', '#5b626c'); else pen.box(pin.x - 3.5, 160, 7, 10, 1, '#16171a');
-        for (const pin of d.pins) if (pin.x > 80 && pin.x < 150) { pen.text(pin.name, pin.x, 154, 5, '#ffe3e3', { align: 'left', turn: -90 }); pen.box(pin.x - 1.2, 166, 2.4, 6, 0, GOLD); }
-        ['OUT1', 'OUT2'].forEach((name, i) => pen.text(name, 24, 60 + i * 20, 6, '#ffe3e3', { align: 'left' })); ['OUT4', 'OUT3'].forEach((name, i) => pen.text(name, 146, 60 + i * 20, 6, '#ffe3e3', { align: 'right' }));
-        ['12V', 'GND', '5V'].forEach((name, i) => pen.text(name, 20 + i * 20, 144, 6, '#ffe3e3')); pen.box(30, 100, 22, 22, 11, '#26282d', '#0b0c0e'); pen.box(118, 100, 22, 22, 11, '#26282d', '#0b0c0e');
+        pen.still(d.type, d, pen => { module(pen, d, '#b3232b'); for (const [x, y] of [[8, 8], [162, 8], [162, 162]]) hole(pen, x, y, 3.2);
+        pen.shadow(44, 8, 82, 50, 1, 3); pen.box(44, 8, 82, 50, 1, pen.fade(0, 8, 0, 58, '#3a3d44', '#131417'), '#050506', .8); for (let i = 0; i < 9; i++) pen.box(45.6 + i * 9, 8, 5.4, 46, .8, pen.fade(45 + i * 9, 0, 51 + i * 9, 0, '#5b606b', '#33363d', '#17181b'), '#08090a', .4); pen.box(44, 50, 82, 8, 1, '#24262b'); screw(pen, 85, 54, 3, 30, true);
+        for (let i = 0; i < 9; i++) pen.box(59.4 + i * 6, 82, 2.4, 5, .3, i % 2 ? '#e3e6eb' : '#a9afb9'); chip(pen, 56, 62, 58, 20, 'L298N', { legs: '', size: 9 });
+        const at = names => names.map(name => d.pins.find(pin => pin.name === name)); screws(pen, 0, 49, 19, 42, at(['OUT1', 'OUT2']), 'l', '#2f7fd6'); screws(pen, 151, 49, 19, 42, at(['OUT4', 'OUT3']), 'r', '#2f7fd6'); screws(pen, 9, 150, 62, 20, at(['12V', 'GND', '5V']), 'b', '#2f7fd6');
+        for (const x of [41, 129]) { pen.shadow(x - 11, 100, 22, 22, 11, 3); round(pen, x, 111, 11, '#2b4f94', '#0d1a36'); pen.dot(x, 111, 8, pen.ball(x, 111, 8, '#ffffff', '#d3d8df', '#8f959f'), '#6e747e', .6); pen.path(`M${x - 5} 111H${x + 5}M${x} 106V116`, null, '#8a909b', .9); }
+        const low = d.pins.filter(pin => pin.x > 80 && pin.x < 150); spikes(pen, low.map(pin => ({ x: pin.x, y: 165 }))); for (const pin of low) pen.text(pin.name, pin.x, 157, 5, '#fff', { align: 'left', turn: -90, weight: 600 });
+        regulator(pen, 77, 118, '78M05'); bits(pen, ['d', 64, 98], ['d', 64, 106], ['d', 106, 98], ['d', 106, 106], ['r', 60, 130], ['r', 108, 130], ['c', 64, 116], ['r', 106, 116], ['C', 30, 30], ['C', 140, 30]);
+        ['OUT1', 'OUT2'].forEach((name, i) => pen.text(name, 23, 60 + i * 20, 6, '#fff', { align: 'left', weight: 600 })); ['OUT4', 'OUT3'].forEach((name, i) => pen.text(name, 147, 60 + i * 20, 6, '#fff', { align: 'right', weight: 600 }));
+        ['12V', 'GND', '5V'].forEach((name, i) => pen.text(name, 20 + i * 20, 143.5, 6, '#fff', { weight: 600 })); });
         pen.small(85, 96, '#ff5247', s?.isOn ? .9 : 0);
         s?.outputs?.forEach((level, i) => { const x = i < 2 ? 27 : 143, y = [68, 88, 88, 68][i]; if (level) pen.path(level > 0 ? `M${x - 3} ${y + 2}L${x} ${y - 2}L${x + 3} ${y + 2}` : `M${x - 3} ${y - 2}L${x} ${y + 2}L${x + 3} ${y - 2}`, null, level > 0 ? '#8dff9e' : '#ffd0ce', 1.4); });
     },
     breadboard, 'breadboard-full': breadboard,
     resistor(pen, d, p) {
-        pen.path('M0 10H60', null, '#a9aeb6', 2.2); pen.path('M12 5Q12 2 16 2Q20 2 22 4H38Q40 2 44 2Q48 2 48 5V15Q48 18 44 18Q40 18 38 16H22Q20 18 16 18Q12 18 12 15Z', '#d9bd8b', '#9c8354');
-        bands(p.resistance).forEach((color, i) => pen.box([16, 23, 29, 42.5][i], i === 0 || i === 3 ? 2.3 : 4, 3.2, i === 0 || i === 3 ? 15.4 : 12, 0, color));
-        pen.text(ohms(p.resistance), 30, -5, 7, '#b9bdc6');
+        leg(pen, 'M0 10H60', 2.2); pen.shadow(12, 4, 36, 12, 4); const shape = 'M12 6Q12 2 16 2Q20 2 22 4H38Q40 2 44 2Q48 2 48 6V14Q48 18 44 18Q40 18 38 16H22Q20 18 16 18Q12 18 12 14Z'; pen.path(shape, '#dcc08e', '#7d6337', 1);
+        bands(p.resistance).forEach((color, i) => pen.box([16, 23, 29, 42.5][i], i === 0 || i === 3 ? 2.4 : 4.2, 3.2, i === 0 || i === 3 ? 15.2 : 11.6, 0, color)); pen.path(shape, pen.fade(0, 2, 0, 18, '#ffffff26', [.22, '#ffffffa0'], [.42, '#ffffff10'], [.6, '#00000000'], '#00000073'));
+        pen.text(ohms(p.resistance), 30, -5, 7, beside('#b9bdc6'));
     },
     potentiometer(pen, d, p) {
-        for (const pin of d.pins) pen.box(pin.x - 1.5, 56, 3, 14, .5, METAL);
-        pen.box(2, 2, 56, 56, 6, '#2660b8', '#153a73', 1.2); pen.dot(30, 30, 23, '#e8eaee', '#9ba1ab'); knob(pen, 30, 30, 18, p.value / 100);
-        pen.text('−', 9, 53, 8); pen.text('+', 51, 53, 8);
+        for (const pin of d.pins) leg(pen, `M${pin.x} 54V70`, 2.6); plastic(pen, 2, 2, 56, 56, 6, '#2660b8', '#12306b'); pen.dot(30, 30, 24, pen.ball(30, 30, 24, '#ffffff', '#d9dde3', '#a3a9b4'), '#7d838e', .8); scale(pen, 30, 30, 19, '#4d525b'); knob(pen, 30, 30, 17.5, p.value / 100);
+        pen.text('−', 8.5, 53, 8, '#fff', { weight: 700 }); pen.text('+', 51.5, 53, 8, '#fff', { weight: 700 });
     },
     button(pen, d, p, s) {
-        for (const pin of d.pins) pen.box(pin.x === 0 ? 0 : 50, pin.y - 2, 10, 4, .5, METAL);
-        pen.box(8, 8, 44, 44, 3, '#3a3d44', '#141518', 1.2); for (const [x, y] of [[13, 13], [47, 13], [13, 47], [47, 47]]) pen.dot(x, y, 2, '#1c1e22');
-        const color = LIGHTS[p.color] ?? LIGHTS.red, isDown = s?.isPressed; if (!isDown) pen.dot(30, 32, 15.5, '#0007'); pen.dot(30, isDown ? 31 : 30, isDown ? 14 : 15, mix(color, '#000000', isDown ? .45 : .22), mix(color, '#000000', .55), 1.2); pen.dot(30, isDown ? 31 : 29, 10.5, mix(color, '#000000', isDown ? .35 : .08));
-        if (p.key) { pen.text(p.key.toUpperCase(), 30, 30, 10, '#000b', { weight: 700 }); }
+        for (const pin of d.pins) pen.box(pin.x === 0 ? 0 : 50, pin.y - 2.2, 10, 4.4, .6, pen.fade(0, pin.y - 2, 0, pin.y + 2, '#f3f5f7', '#a9afb9'), '#6e747e', .5);
+        plastic(pen, 8, 8, 44, 44, 3, '#33363d', '#08090a'); metal(pen, 10.5, 10.5, 39, 39, 2); for (const [x, y] of [[14, 14], [46, 14], [14, 46], [46, 46]]) round(pen, x, y, 2.2, '#8a909b', '#4d535d', .6);
+        const color = LIGHTS[p.color] ?? LIGHTS.red, isDown = s?.isPressed, y = isDown ? 30.6 : 29.6; pen.dot(30, 30.6, 16, '#17181b'); if (!isDown) pen.dot(30.8, 32.4, 15.4, '#00000066'); round(pen, 30, y, isDown ? 14 : 15, mix(color, '#000000', isDown ? .4 : .18), mix(color, '#000000', .6)); pen.dot(30, y, isDown ? 9.5 : 10.5, pen.fade(20, y - 10, 40, y + 10, mix(color, '#000000', isDown ? .4 : .2), mix(color, '#ffffff', isDown ? 0 : .18)));
+        if (p.key) { pen.text(p.key.toUpperCase(), 30, y + .4, 10, '#000b', { weight: 700 }); }
     },
     'slide-switch'(pen, d, p) {
-        for (const pin of d.pins) pen.box(pin.x - 1.5, 28, 3, 12, .5, METAL);
-        pen.box(2, 4, 56, 26, 3, METAL, '#8b919b'); pen.box(13, 11, 34, 12, 2, '#17181b'); pen.box(p.isRight ? 31 : 14, 8, 15, 18, 2, '#33363d', '#000'); for (let i = 0; i < 3; i++) pen.box((p.isRight ? 35 : 18) + i * 3, 11, 1.2, 12, 0, '#5a5f69');
+        for (const pin of d.pins) leg(pen, `M${pin.x} 28V40`, 2.4); metal(pen, 2, 4, 56, 26, 2.4); for (const x of [6.5, 53.5]) pen.dot(x, 17, 2, '#33363d', '#767c87', .6); pen.box(12, 10, 36, 14, 1.6, '#0b0c0e', '#5b616c', .8); plastic(pen, p.isRight ? 31.5 : 13.5, 7, 15, 20, 2, '#2b2e34', '#050506'); for (let i = 0; i < 4; i++) { const x = (p.isRight ? 34.6 : 16.6) + i * 2.9; pen.box(x, 10, 1, 14, 0, '#08090a'); pen.box(x + 1, 10, .7, 14, 0, '#ffffff33'); }
     },
     joystick(pen, d, p, s) {
-        module(pen, d, '#1c2a49'); holes(pen, d, 8);
+        pen.still(d.type, d, pen => { module(pen, d, '#1a2a52'); holes(pen, d, 8, 3); metal(pen, 15, 13, 70, 70, 4); for (const [x, y, w, h] of [[2.5, 34, 13, 28], [36, 2, 28, 11.5]]) plastic(pen, x, y, w, h, 1.6, '#2f7a52'); bits(pen, ['R', 91, 40], ['C', 91, 54]); });
         const x = 50 + p.horizontal / 100 * 14, y = 48 + p.vertical / 100 * 14;
-        pen.dot(50, 48, 37, '#0f1114', '#33363d', 2); pen.dot(50, 48, 27, '#1b1d21'); pen.dot(x, y, s?.isPressed ? 20 : 22, '#2b2e34', '#050506', 1.5); pen.dot(x, y, 14, '#393d45'); pen.dot(x, y, 8, '#2b2e34');
-        pen.header(d.pins.map(pin => ({ ...pin, y: 114 }))); for (const pin of d.pins) pen.text(pin.name, pin.x, 105, 5, '#dbe6ff', { align: 'left', turn: -90 });
+        pen.dot(50, 48, 33, '#08090a', '#5b616c', 1); pen.dot(50, 48, 27, pen.ball(50, 48, 27, '#3a3d44', '#1d1f23', '#0b0c0e')); pen.dot(x + 2, y + 4, 23, '#00000059'); round(pen, x, y, s?.isPressed ? 20.5 : 22.5, '#26282d', '#050506', 1.2); pen.dot(x, y, 15, pen.fade(x - 12, y - 12, x + 12, y + 12, '#17181b', '#4d525b'), '#08090a', .8); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; pen.dot(x + Math.cos(a) * 11, y + Math.sin(a) * 11, 1, '#08090a'); }
+        spikes(pen, d.pins.map(pin => ({ ...pin, y: 115 }))); for (const pin of d.pins) pen.text(pin.name, pin.x, 107, 5, '#eef3ff', { align: 'left', turn: -90, weight: 600 });
     },
     led(pen, d, p, s) {
         const color = LIGHTS[p.color] ?? LIGHTS.red, light = s?.lights?.[0] ?? 0;
-        pen.path('M15 38V48Q15 50 13 51L10 53V60', null, METAL, 2.2); pen.path('M25 38V48Q25 50 27 51L30 53V60', null, METAL, 2.2);
-        lamp(pen, 20, 24, 12, color, light); pen.box(6, 34, 28, 5, [1, 1, 2, 2], mix(color, '#000000', .45));
+        leg(pen, 'M15 38V48Q15 50 13 51L10 53V60', 2.2); leg(pen, 'M25 38V48Q25 50 27 51L30 53V60', 2.2);
+        lamp(pen, 20, 24, 12, color, light); pen.box(6, 34, 28, 5.4, [1.5, 1.5, 2.5, 2.5], pen.fade(6, 0, 34, 0, mix(color, '#000000', .5), mix(color, '#ffffff', .15 + light * .3), mix(color, '#000000', .55)), mix(color, '#000000', .6), .8);
     },
     'rgb-led'(pen, d, p, s) {
         const [red = 0, green = 0, blue = 0] = s?.lights ?? [], light = Math.max(red, green, blue), color = light > .02 ? '#' + [red, green, blue].map(value => Math.round(255 * value / light).toString(16).padStart(2, '0')).join('') : '#e9ecf2';
-        d.pins.forEach((pin, i) => pen.path(`M${17 + i * 5.3} 38V46L${pin.x} 52V60`, null, i === 1 ? '#8b919b' : METAL, 2)); lamp(pen, 25, 24, 13, color, light, '#e9ecf2'); pen.box(10, 35, 30, 5, [1, 1, 2, 2], '#b9bec8');
-        d.pins.forEach((pin, i) => pen.text(['R', p.common === 'anode' ? '+' : '−', 'G', 'B'][i], pin.x, 67, 5.5, ['#ff8a82', '#c3c8d0', '#86f0a0', '#93b8ff'][i], { weight: 700 }));
+        d.pins.forEach((pin, i) => leg(pen, `M${17 + i * 5.3} 38V46L${pin.x} 52V60`, 2, i === 1 ? '#9aa0ab' : METAL)); lamp(pen, 25, 24, 13, color, light, '#dfe4ec'); pen.box(10, 34.4, 30, 5.4, [1.5, 1.5, 2.5, 2.5], pen.fade(10, 0, 40, 0, '#8a909b', '#eef0f3', '#8a909b'), '#767c87', .8);
+        d.pins.forEach((pin, i) => pen.text(['R', p.common === 'anode' ? '+' : '−', 'G', 'B'][i], pin.x, 67, 5.5, beside(['#ff8a82', '#c3c8d0', '#86f0a0', '#93b8ff'][i]), { weight: 700 }));
     },
     'seven-segment'(pen, d, p, s) {
-        for (const pin of d.pins) pen.dot(pin.x, pin.y, 2.4, METAL);
-        pen.box(3, 4, 74, 102, 3, '#17181b', '#000'); const color = LIGHTS[p.color] ?? LIGHTS.red, lights = s?.lights ?? [];
-        ['M26 18H56', 'M58 20L54 52', 'M53 57L49 90', 'M18 92H46', 'M20 57L16 90', 'M25 20L21 52', 'M24 55H50'].forEach((segment, i) => { pen.path(segment, null, mix('#34373d', color, lights[i] ?? 0), 6.5); });
-        pen.dot(62, 92, 4, mix('#34373d', color, lights[7] ?? 0)); pen.glow(38, 55, 58, color, Math.min(.5, lights.reduce((sum, value) => sum + value, 0) / 14));
+        for (const pin of d.pins) pen.dot(pin.x, pin.y, 2.4, METAL, '#767c87', .6);
+        plastic(pen, 3, 4, 74, 102, 2.4, '#26282d', '#050506'); pen.box(7, 8, 66, 94, 1.5, pen.fade(7, 8, 73, 102, '#1b1c20', '#0d0e10')); const color = LIGHTS[p.color] ?? LIGHTS.red, lights = s?.lights ?? [];
+        ['M26 18H56', 'M58 20L54 52', 'M53 57L49 90', 'M18 92H46', 'M20 57L16 90', 'M25 20L21 52', 'M24 55H50'].forEach((segment, i) => { pen.path(segment, null, mix('#3b3e45', color, lights[i] ?? 0), 6.5); if (lights[i] > .2) pen.path(segment, null, mix(color, '#ffffff', .55), 2); });
+        pen.dot(62, 92, 4, mix('#3b3e45', color, lights[7] ?? 0)); pen.glow(38, 55, 58, color, Math.min(.5, lights.reduce((sum, value) => sum + value, 0) / 14));
     },
     buzzer(pen, d, p, s) {
-        for (const pin of d.pins) pen.box(pin.x - 1.2, 50, 2.4, 20, .5, METAL);
-        pen.dot(30, 30, 28, '#1d1f23', '#000', 1.4); pen.dot(30, 30, 20, '#26292e'); pen.dot(30, 30, 5, '#08090a', '#4d525b'); pen.text('+', 16, 47, 9, '#e8eaee', { weight: 700 });
+        for (const pin of d.pins) leg(pen, `M${pin.x} 50V70`, 2.2);
+        pen.shadow(2, 2, 56, 56, 28, 3); round(pen, 30, 30, 28, '#26282d', '#050506', 1.2); pen.dot(30, 30, 23.5, pen.fade(12, 12, 48, 48, '#17181b', '#3f434c'), '#0b0c0e', .8); pen.dot(30, 30, 20.5, pen.ball(30, 30, 20.5, '#4a4d55', '#26282d', '#17181b')); pen.dot(30, 30, 5.4, '#050506', '#5b616c', 1); pen.text('+', 15, 45, 9, '#eef0f3', { weight: 700 });
         if (s?.frequency) { const time = performance.now() / 260; for (let i = 0; i < 3; i++) { const t = (time + i / 3) % 1; pen.c.save(); pen.c.globalAlpha = (1 - t) * .8; pen.dot(30, 30, 30 + t * 16, null, '#8ab8ff', 1.6); pen.c.restore(); } }
     },
     neopixel(pen, d, p, s) {
-        pen.box(0, 0, 200, 40, 3, '#1c1e22', '#000', 1.2); pen.pads(d.pins);
-        for (let i = 0; i < 8; i++) { const x = 25 + i * 21.4, value = s?.colors?.[i] ?? 0, power = Math.max(value >> 16, value >> 8 & 255, value & 255) / 255, color = power ? '#' + [value >> 16, value >> 8 & 255, value & 255].map(part => Math.round(part / power).toString(16).padStart(2, '0').slice(-2)).join('') : '#e9ecf2'; pen.box(x - 8, 12, 16, 16, 1.5, '#eceff4', '#9ba1ab', .8); pen.dot(x, 20, 6, power ? mix('#7c818b', color, power ** .4) : '#c4c9d2'); pen.glow(x, 20, 26, color, power ** .5); }
+        pen.still(d.type, d, pen => { module(pen, d, '#1f2126', 3); pen.pads(d.pins.map(pin => ({ ...pin, x: pin.x ? 195 : 5 }))); for (let i = 0; i < 7; i++) bits(pen, ['C', 35.7 + i * 21.4, 33]); });
+        for (let i = 0; i < 8; i++) { const x = 25 + i * 21.4, value = s?.colors?.[i] ?? 0; pixel(pen, x, 20, 16, value, 1); }
     },
     oled(pen, d, p, s) {
-        module(pen, d, '#1a2740'); holes(pen, d, 8); pen.pads(d.pins); d.pins.forEach(pin => pen.text(pin.name, pin.x, 9, 4, '#dbe6ff'));
-        pen.box(8, 18, 134, 78, 2, '#05070b', '#2b3950'); screen(pen, 11, 25, s?.pixels, s?.contrast ?? 0);
+        pen.still(d.type, d, pen => { module(pen, d, '#1b3a86'); holes(pen, d, 7, 2.6); pen.pads(d.pins.map(pin => ({ ...pin, y: 5 }))); d.pins.forEach(pin => pen.text(pin.name, pin.x, 12.4, 4, '#fff', { weight: 600 }));
+        pen.box(50, 95, 50, 14, 1, pen.fade(0, 95, 0, 109, '#d98a2b', '#a3611a'), '#6b3f0a', .5); if (pen.isFine) for (let x = 54; x < 98; x += 4) pen.path(`M${x} 97V108`, null, '#6b3f0a66', .7); pen.shadow(8, 17, 134, 79, 1.5, 2.4); pen.box(8, 17, 134, 79, 1.5, pen.fade(8, 17, 142, 96, '#1d222c', '#07090d', '#11151c'), '#3b4252', .8); pen.box(10, 23, 130, 68, 1, '#030406'); }); screen(pen, 11, 25, s?.pixels, s?.contrast ?? 0); if (pen.isFine) pen.path('M9 18H70L30 95H9Z', '#ffffff0a');
     },
     ili9341(pen, d, p, s) {
-        module(pen, d, '#a3262b'); for (const x of [8, d.width - 8]) for (const y of [8, d.height - 20]) pen.dot(x, y, 3.4, '#141417', '#c9b36a', 1);
-        pen.pads(d.pins); d.pins.forEach(pin => pen.text(pin.name, pin.x, d.height - 7, 4.4, '#ffe4e4', { align: 'left', turn: -90 }));
-        pen.box(9, 16, 152, 226, 2, '#e8eaee', '#a5abb5'); pen.box(13, 24, 144, 192, 1, '#0a0b0e'); picture565(pen, 13, 24, 144, 192, s);
+        pen.still(d.type, d, pen => { module(pen, d, '#b3232b'); for (const x of [8, d.width - 8]) for (const y of [8, d.height - 20]) hole(pen, x, y, 2.8);
+        spikes(pen, d.pins.map(pin => ({ ...pin, y: 265 }))); d.pins.forEach(pin => pen.text(pin.name, pin.x, d.height - 11, 4.2, '#fff', { align: 'left', turn: -90, weight: 600 }));
+        pen.shadow(9, 15, 152, 226, 2, 3); pen.box(9, 15, 152, 226, 2, pen.fade(9, 15, 161, 241, '#ffffff', '#dfe3e8', '#c3c9d2'), '#8a909b', .8); pen.box(13, 24, 144, 192, 1, '#0a0b0e', '#3b3e45', .6); }); picture565(pen, 13, 24, 144, 192, s); if (pen.isFine && !s?.isOn) pen.path('M13 24H100L40 216H13Z', '#ffffff0c'); pen.box(60, 224, 50, 12, 1, pen.fade(0, 224, 0, 236, '#e0983a', '#a8671c'), '#6b3f0a', .5);
     },
     'sd-card'(pen, d, p, s) {
-        module(pen, d, '#1f4fa0'); holes(pen, d, 7); pen.pads(d.pins); d.pins.forEach(pin => pen.text(pin.name, pin.x, d.height - 8, 4.6, '#dbe6ff', { align: 'left', turn: -90 }));
-        pen.box(16, 10, 58, 54, 2, '#c4cad3', '#8b919b', 1.2); pen.box(24, -8, 42, 44, 3, '#17181b', '#000'); pen.text('microSD', 45, 6, 7, '#e8eaee', { weight: 700 }); pen.text('32 MB', 45, 18, 5.5, '#9aa1ab'); pen.box(20, 36, 50, 22, 1, '#aeb4be');
-        pen.small(12, 72, '#4cf07a', s?.isActive ? .9 : 0);
+        pen.still(d.type, d, pen => { module(pen, d, '#1f57b0'); holes(pen, d, 6.5, 2.4); spikes(pen, d.pins.map(pin => ({ ...pin, y: 95 }))); d.pins.forEach(pin => pen.text(pin.name, pin.x, d.height - 11, 4.2, '#fff', { align: 'left', turn: -90, weight: 600 }));
+        pen.shadow(24, -8, 42, 44, 3); pen.box(24, -8, 42, 46, 3, pen.fade(24, -8, 66, 36, '#3f434c', '#1d1f23', '#0d0e10'), '#050506', .8); pen.text('microSD', 45, 2, 7, '#fff', { weight: 700 }); pen.text('32 GB'.replace('G', 'M'), 45, 10, 5, '#c3c8d0'); metal(pen, 15, 16, 60, 48, 2); pen.path('M30 16H60L56 24H34Z', '#1d1f23', '#767c87', .6); for (const x of [22, 62]) pen.box(x, 30, 6, 14, 1, '#9aa0ab', '#767c87', .5); pen.text('SD', 45, 46, 10, '#8a909b', { weight: 700 });
+        chip(pen, 24, 69, 12, 8, '', { legs: 'tb', pitch: 2.4, long: 2 }); bits(pen, ['r', 50, 70], ['r', 50, 76], ['c', 62, 70], ['c', 62, 76], ['C', 76, 74]); }); pen.small(12, 74, '#4cf07a', s?.isActive ? .9 : 0);
     },
     'web-server'(pen, d, p, s) {
-        pen.box(0, 0, d.width, d.height, 6, '#23272f', '#0d0f13', 1.4);
-        for (const y of [9, 32]) { pen.box(8, y, d.width - 16, 19, 3, '#343a45', '#15181d'); for (let x = 50; x < d.width - 16; x += 6) pen.box(x, y + 5, 3, 9, 1, '#1b1f26'); pen.small(17, y + 9.5, '#4cf07a', s ? y === 9 && s.isAsked ? 1 : .45 : 0); pen.small(27, y + 9.5, '#3f9cff', s?.isAsked ? 1 : 0); }
-        const name = p.host || '—'; pen.text(name.length > 20 ? name.slice(0, 19) + '…' : name, d.width / 2, 66, 9.5, '#dbe6ff', { weight: 600 });
+        plastic(pen, 0, 0, d.width, d.height, 5, '#2b303b', '#08090c');
+        for (const y of [8, 31]) { pen.box(7, y, d.width - 14, 20, 2, pen.fade(0, y, 0, y + 20, '#4d5566', '#2f3541', '#20242d'), '#0b0d12', .8); for (let x = 48; x < d.width - 34; x += 5) pen.box(x, y + 4, 2.6, 12, 1.2, '#0b0d12'); for (const x of [d.width - 29, d.width - 20]) pen.box(x, y + 4, 7, 12, 1, '#14171d', '#5b6272', .5); pen.small(17, y + 10, '#4cf07a', s ? y === 8 && s.isAsked ? 1 : .45 : 0); pen.small(29, y + 10, '#3f9cff', s?.isAsked ? 1 : 0); }
+        const name = p.host || '—'; pen.text(name.length > 20 ? name.slice(0, 19) + '…' : name, d.width / 2, 66, 9.5, '#eef3ff', { weight: 600 });
     },
     lcd1602(pen, d, p, s) {
-        module(pen, d, '#1f7a46'); holes(pen, d, 8); pen.header(d.pins.map(pin => ({ ...pin, x: 6 }))); labels(pen, d.pins.map(pin => ({ ...pin, x: 6 })), { side: 'right', size: 5.5 });
-        pen.box(32, 18, 276, 94, 3, '#191b1f', '#000'); const isLit = s?.isLit, isGreen = p.background === 'green', back = isGreen ? isLit ? '#9fcf3a' : '#4f6624' : isLit ? '#2b55e6' : '#152a63', ink = isGreen ? '#1c2a0c' : isLit ? '#f2f6ff' : '#5e78c0';
-        pen.box(41, 30, 258, 70, 2, back); const { c } = pen;
+        pen.still(d.type, d, pen => { module(pen, d, '#1f7a46'); holes(pen, d, 7.5, 3); spikes(pen, d.pins.map(pin => ({ ...pin, x: 5 }))); labels(pen, d.pins.map(pin => ({ ...pin, x: 5 })), { side: 'right', size: 5.2, color: '#fff' }); pen.pads(Array.from({ length: 16 }, (_, i) => ({ x: 84 + i * 10, y: 8 })));
+        pen.shadow(32, 17, 276, 96, 2, 3); pen.box(32, 17, 276, 96, 2, pen.fade(32, 17, 60, 113, '#4a4d55', '#1d1f23', '#0d0e10'), '#050506', 1); for (const x of [60, 150, 240]) for (const y of [14.6, 110.6]) pen.box(x, y, 16, 5, 1, '#2b2e34', '#050506', .5); }); const isLit = s?.isLit, isGreen = p.background === 'green', back = isGreen ? isLit ? '#9fcf3a' : '#4f6624' : isLit ? '#2b55e6' : '#152a63', ink = isGreen ? '#1c2a0c' : isLit ? '#f2f6ff' : '#5e78c0';
+        pen.box(41, 29, 258, 72, 2, pen.fade(41, 29, 299, 101, paler(back, .12), back, darker(back, .14)), '#000', 1); const { c } = pen;
         for (let line = 0; line < 2; line++) for (let column = 0; column < 16; column++) {
             const x = 47 + column * 15.5, y = 36 + line * 30; c.fillStyle = isGreen ? '#0000000e' : '#ffffff10'; c.fillRect(x, y, 13, 27);
             const code = s?.text?.[line][column]; if (code === undefined || code === 32) continue;
@@ -218,88 +131,87 @@ const drawings = {
         if (s?.cursor) { c.fillStyle = ink; const x = 47 + s.cursor.column * 15.5, y = 36 + s.cursor.line * 30; if (s.cursor.isBlinking && performance.now() % 1000 < 500) c.fillRect(x, y, 13, 27); else c.fillRect(x, y + 25, 13, 2); }
     },
     'hc-sr04'(pen, d, p, s) {
-        module(pen, d, '#1f5fa8'); pen.pads([{ x: 7, y: 7 }, { x: 173, y: 7 }, { x: 7, y: 83 }, { x: 173, y: 83 }]);
-        for (const x of [42, 138]) { pen.dot(x, 42, 32, '#d3d7de', '#8b919b', 1.4); pen.dot(x, 42, 26, '#22252a'); pen.dot(x, 42, 22, '#34383f'); for (let i = -2; i <= 2; i++) { const half = Math.sqrt(484 - (i * 7) ** 2); pen.path(`M${x + i * 7} ${42 - half}V${42 + half}M${x - half} ${42 + i * 7}H${x + half}`, null, '#1a1c20', .8); } }
-        pen.box(80, 12, 20, 10, 5, METAL, '#8b919b'); pen.text('HC-SR04', 90, 40, 6.5, '#dcebff', { weight: 600 }); d.pins.forEach(pin => pen.text(pin.name, pin.x, 79, 5, '#dcebff', { align: 'left', turn: -90 })); pen.pads(d.pins.map(pin => ({ ...pin, y: 86 })));
-        pen.text('T', 42, 42, 9, '#8b919b'); pen.text('R', 138, 42, 9, '#8b919b');
-        if (s?.isPowered) { const time = performance.now() / 700; if (s.isMeasuring) for (let i = 0; i < 3; i++) { const t = (time + i / 3) % 1; pen.c.save(); pen.c.globalAlpha = (1 - t) * .7; pen.c.beginPath(); pen.c.arc(42, 42, 34 + t * 34, -2.3, -.84); pen.c.strokeStyle = '#7db7ff'; pen.c.lineWidth = 1.8; pen.c.stroke(); pen.c.restore(); } pen.text(quantity(Math.round(p.distance), 'cm'), 90, -10, 10, '#9cc6ff', { weight: 600 }); }
+        pen.still(d.type, d, pen => { module(pen, d, '#1f62b5'); for (const x of [6.5, 173.5]) for (const y of [6.5, 83.5]) hole(pen, x, y, 2.4);
+        for (const x of [42, 138]) { pen.dot(x + 1.5, 44.5, 33.5, '#00000052'); pen.dot(x, 42, 32.5, pen.fade(x - 26, 16, x + 26, 68, '#ffffff', [.35, '#c9ced6'], [.6, '#eceef2'], '#8a909b'), '#6e747e', 1); pen.dot(x, 42, 27, '#17181b', '#767c87', 1); pen.dot(x, 42, 25, pen.ball(x, 42, 25, '#6b6f79', '#3a3d44', '#1d1f23')); let net = ''; for (let i = -6; i <= 6; i++) { const half = Math.sqrt(625 - (i * 3.7) ** 2).toFixed(1), at = (i * 3.7).toFixed(1); net += `M${x + +at} ${42 - half}V${42 + +half}M${x - half} ${42 + +at}H${x + +half}`; } pen.path(net, null, '#0d0e10', .9); pen.path(`M${x - 24} 24A30 30 0 0 1 ${x - 6} 12.6`, null, '#ffffffcc', 1.6); }
+        quartz(pen, 79, 7, 22, 10, '4.000'); chip(pen, 82, 30, 16, 12, '', { legs: 'tb', pitch: 2.6, long: 2.2 }); bits(pen, ['r', 90, 50], ['r', 90, 56], ['C', 76, 24], ['C', 104, 24]); pen.text('HC-SR04', 90, 23.4, 5.4, '#fff', { weight: 700 }); spikes(pen, d.pins.map(pin => ({ ...pin, y: 85 }))); d.pins.forEach(pin => pen.text(pin.name, pin.x, 78, 4.8, '#fff', { align: 'left', turn: -90, weight: 600 }));
+        pen.text('T', 42, 80.5, 7, '#fff', { weight: 700 }); pen.text('R', 138, 80.5, 7, '#fff', { weight: 700 }); });
+        if (s?.isPowered) { const time = performance.now() / 700; if (s.isMeasuring) for (let i = 0; i < 3; i++) { const t = (time + i / 3) % 1; pen.c.save(); pen.c.globalAlpha = (1 - t) * .7; pen.c.beginPath(); pen.c.arc(42, 42, 34 + t * 34, -2.3, -.84); pen.c.strokeStyle = '#7db7ff'; pen.c.lineWidth = 1.8; pen.c.stroke(); pen.c.restore(); } pen.text(quantity(Math.round(p.distance), 'cm'), 90, -10, 10, beside('#9cc6ff'), { weight: 600 }); }
     },
     pir(pen, d, p, s) {
-        module(pen, d, '#1f7a46'); holes(pen, d, 7); pen.pads(d.pins.map(pin => ({ ...pin, y: 95 }))); d.pins.forEach(pin => pen.text(pin.name, pin.x, 87, 4, '#dfffe9'));
-        pen.box(16, 8, 68, 68, 5, '#e6e9ee', '#a5abb5'); const dome = pen.c.createRadialGradient(42, 32, 4, 50, 42, 34); dome.addColorStop(0, '#ffffff'); dome.addColorStop(1, '#c4cad3'); pen.dot(50, 42, 31, dome, '#a5abb5');
-        for (const r of [11, 21]) pen.dot(50, 42, r, null, '#a5abb588', .8); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; pen.path(`M${50 + Math.cos(a) * 11} ${42 + Math.sin(a) * 11}L${50 + Math.cos(a) * 30} ${42 + Math.sin(a) * 30}`, null, '#a5abb588', .8); }
+        pen.still(d.type, d, pen => { module(pen, d, '#1f7a46'); holes(pen, d, 7, 2.6); spikes(pen, d.pins.map(pin => ({ ...pin, y: 95 }))); d.pins.forEach(pin => pen.text(pin.name, pin.x, 87.4, 4, '#fff', { weight: 600 })); for (const x of [18, 82]) { plastic(pen, x - 7, 80, 14, 14, 2, '#e08a2b'); screw(pen, x, 87, 4, x, true); }
+        plastic(pen, 16, 8, 68, 68, 5, '#eceef2', '#9ba1ab'); pen.dot(51, 44, 32, '#00000026'); pen.dot(50, 42, 31, pen.ball(50, 42, 31, '#ffffff', [.5, '#eceef2'], '#b3b9c4'), '#9ba1ab', .9);
+        // The lens: small six-sided windows.
+        if (pen.isFine) { let net = ''; for (let row = -3; row <= 3; row++) for (let i = -3; i <= 3; i++) { const x = 50 + i * 8.6 + (row & 1) * 4.3, y = 42 + row * 7.4; if (Math.hypot(x - 50, y - 42) < 26) net += `M${x} ${y - 4.9}l4.3 2.45v4.9l-4.3 2.45l-4.3 -2.45v-4.9z`; } pen.path(net, null, '#9ba1ab80', .7); } pen.path('M28 30Q33 18 46 15', null, '#ffffff', 3); });
         pen.glow(50, 42, 46, '#ff5247', s?.isActive ? .75 : 0);
     },
     dht22(pen, d, p, s) {
-        for (const pin of d.pins) pen.box(pin.x - 1.2, 90, 2.4, 20, .5, METAL);
-        pen.box(6, 2, 58, 90, 4, '#eef0f4', '#a5abb5', 1.2); pen.dot(35, 10, 3.4, '#c4c9d2', '#a5abb5'); for (let row = 0; row < 7; row++) for (let i = 0; i < 4; i++) pen.box(12 + i * 12, 20 + row * 7, 9, 3.4, 1.6, '#b9bfc9');
-        pen.text(quantity(p.temperature.toFixed(1), '°C'), 35, 76, 8.5, '#b8433c', { weight: 700 }); pen.text(`${Math.round(p.humidity)} %`, 35, 86, 7, '#2c64b4', { weight: 600 }); if (s?.isBusy) pen.glow(35, 45, 30, '#4b8dff', .4);
+        pen.still(d.type, d, pen => { for (const pin of d.pins) leg(pen, `M${pin.x} 90V110`, 2.2);
+        plastic(pen, 6, 2, 58, 90, 3.4, '#f0f2f5', '#9ba1ab'); pen.dot(35, 9.6, 3.6, '#aab0ba', '#8a909b', .8); pen.dot(35, 10.2, 2.4, '#4d525b'); pen.box(9.5, 16, 51, 52, 2, null, '#00000024', .8); for (let row = 0; row < 7; row++) for (let i = 0; i < 4; i++) { const x = 12 + i * 12, y = 20 + row * 6.7; pen.box(x, y, 10, 3.7, 1.7, pen.fade(0, y, 0, y + 3.7, '#4d525b', '#8a909b')); pen.box(x, y + 3.4, 10, .9, .4, '#ffffff'); } });
+        pen.text(quantity(p.temperature.toFixed(1), '°C'), 35, 75.6, 8.5, '#b8433c', { weight: 700 }); pen.text(`${Math.round(p.humidity)} %`, 35, 85.4, 7, '#2c64b4', { weight: 600 }); if (s?.isBusy) pen.glow(35, 45, 30, '#4b8dff', .4);
     },
-    photoresistor(pen, d, p) { twoLegs(pen); pen.dot(20, 20, 17, '#e6c58a', '#9c8354'); pen.dot(20, 20, 14, '#f0d7a6'); pen.path('M10 13H30Q32 13 32 15.5Q32 18 30 18H10Q8 18 8 20.5Q8 23 10 23H30Q32 23 32 25.5Q32 28 30 28H12', null, '#a4462e', 1.8); pen.text(lux(p.light), 20, -5, 7, '#e3cf9a'); },
-    thermistor(pen, d, p) { twoLegs(pen); pen.dot(20, 21, 14, '#23262b', '#0b0c0e', 1.2); pen.text('10K', 20, 21, 7.5, '#cfd4dc'); pen.text(quantity(p.temperature.toFixed(0), '°C'), 20, 0, 7, '#ff9d95'); },
+    photoresistor(pen, d, p) { twoLegs(pen); pen.shadow(3, 3, 34, 34, 17); pen.dot(20, 20, 17, pen.ball(20, 20, 17, '#fbe7c0', '#dcb578', '#a67c3e'), '#7d5a26', 1); pen.dot(20, 20, 13.8, pen.ball(20, 20, 13.8, '#fff6df', '#f0d7a6', '#d9b87a'), '#b08a4c', .6); pen.path('M10 13H30Q32 13 32 15.5Q32 18 30 18H10Q8 18 8 20.5Q8 23 10 23H30Q32 23 32 25.5Q32 28 30 28H12', null, '#a4462e', 1.9); for (const x of [9.4, 30.6]) pen.dot(x, 20.5, 1.5, '#d9dde3', '#767c87', .5); pen.path('M8 15Q11 8 19 6.4', null, '#ffffffa6', 1.5); pen.text(lux(p.light), 20, -5, 7, beside('#e3cf9a')); },
+    thermistor(pen, d, p) { twoLegs(pen); pen.shadow(6, 7, 28, 28, 14); pen.path('M6 21A14 14 0 1 1 34 21Q34 28 28 33L25 30.5H15L12 33Q6 28 6 21Z', pen.ball(20, 21, 15, '#5b606b', '#26282d', '#0d0e10'), '#050506', 1); pen.path('M10 17Q12.6 11 19 10', null, '#ffffff66', 1.6); pen.text('10K', 20, 21.5, 7.5, '#dfe3ea', { weight: 600 }); pen.text(quantity(p.temperature.toFixed(0), '°C'), 20, 0, 7, beside('#ff9d95')); },
     'line-sensor'(pen, d, p, s) {
-        module(pen, d, '#1f4fa0'); pen.pads(d.pins); d.pins.forEach(pin => pen.text(pin.name, pin.x, 9, 4, '#dbe6ff')); pen.dot(35, 32, 7, '#d4d8de', '#8b919b'); pen.box(28, 50, 14, 10, 1, BLACK);
-        pen.box(14, 76, 42, 24, 2, '#17181b', '#000'); pen.dot(25, 88, 7.5, '#5c79b8', '#2d3f66'); pen.dot(45, 88, 7.5, '#0c0d10', '#2d3036'); pen.small(14, 44, '#4cf07a', s?.isPowered ? .8 : 0); pen.small(56, 44, '#ff5247', s?.isWhite ? .9 : 0);
+        pen.still(d.type, d, pen => { module(pen, d, '#1f57b0'); spikes(pen, d.pins.map(pin => ({ ...pin, y: 5 }))); d.pins.forEach(pin => pen.text(pin.name, pin.x, 12.4, 4, '#fff', { weight: 600 })); plastic(pen, 27, 18, 16, 16, 1.6, '#2b6bd6'); screw(pen, 35, 26, 5, 30, true); chip(pen, 26, 46, 18, 12, 'LM393', { legs: 'tb', pitch: 4, size: 4 }); hole(pen, 35, 68, 3); bits(pen, ['R', 14, 24], ['R', 56, 24], ['R', 14, 56], ['c', 56, 58], ['r', 18, 68], ['r', 52, 68]);
+        plastic(pen, 14, 76, 42, 24, 2, '#1d1f23', '#050506'); for (const [x, color] of [[25, '#5c86d6'], [45, '#26282d']]) { pen.dot(x, 88, 8, '#08090a'); pen.dot(x, 88, 7, pen.ball(x, 88, 7, paler(color, .6), color, darker(color, .6))); pen.dot(x - 2.2, 85.6, 1.6, '#ffffffb0'); } }); pen.small(14, 42, '#4cf07a', s?.isPowered ? .8 : 0); pen.small(56, 42, '#ff5247', s?.isWhite ? .9 : 0);
         const shade = Math.round(25 + p.reflection * 2.2).toString(16).padStart(2, '0'); pen.box(8, 103, 54, 6, 1, `#${shade}${shade}${shade}`, '#555a63', .6);
     },
     mpu6050(pen, d, p) {
-        module(pen, d, '#2b3f8f'); pen.pads(d.pins); d.pins.forEach(pin => pen.text(pin.name, pin.x, 8, 4.6, '#dbe6ff', { align: 'left', turn: 90 })); pen.box(38, 36, 24, 24, 1.5, BLACK, '#000'); pen.dot(42, 40, 1.4, '#8b919b'); pen.text('MPU', 50, 49, 6.5, '#9aa1ab', { font: MONO });
-        pen.path('M14 66H26M23 63.5L26 66L23 68.5M14 66V54M11.5 57L14 54L16.5 57', null, '#dbe6ff', 1); pen.text('X', 30, 66, 5.5); pen.text('Y', 14, 49, 5.5); pen.text('GY-521', 80, 66, 5.5, '#dbe6ff');
+        pen.still(d.type, d, pen => { module(pen, d, '#2447a3'); pen.pads(d.pins.map(pin => ({ ...pin, y: 5 }))); d.pins.forEach(pin => pen.text(pin.name, pin.x, 11, 4.6, '#fff', { align: 'left', turn: 90, weight: 600 })); for (const x of [7, 93]) hole(pen, x, 73, 3); pen.c.save(); chip(pen, 39, 37, 22, 22, 'MPU', { legs: 'trbl', pitch: 3, long: 1.8, size: 6, second: '6050' }); pen.c.restore(); regulator(pen, 72, 36, '3V3');
+        bits(pen, ['R', 30, 36], ['R', 30, 48], ['C', 68, 62], ['c', 50, 68], ['r', 62, 68], ['R', 90, 20], ['r', 82, 58]); pen.small(88, 64, '#4cf07a', 0); pen.path('M14 66H26M23 63.5L26 66L23 68.5M14 66V54M11.5 57L14 54L16.5 57', null, '#fff', 1); pen.text('X', 30, 66, 5.5); pen.text('Y', 14, 49, 5.5); pen.text('GY-521', 74, 74, 5.5, '#fff', { weight: 600 }); });
     },
     servo(pen, d, p, s) {
-        ['#6b4a2b', '#c8372f', '#e98a2b'].forEach((color, i) => pen.path(`M0 ${50 + i * 10}H18Q26 ${50 + i * 10} 30 60`, null, color, 3)); pen.box(24, 20, 116, 80, 5, '#2461c4', '#123c80', 1.4); pen.box(140, 24, 14, 72, 2, '#2461c4', '#123c80'); pen.box(12, 24, 12, 72, 2, '#2461c4', '#123c80'); for (const y of [36, 84]) for (const x of [147, 18]) pen.dot(x, y, 3, '#101114');
-        pen.text('SERVO', 60, 88, 8, '#cfe0ff', { weight: 700 }); pen.dot(104, 60, 27, '#1f55ad', '#123c80');
+        ['#6b4a2b', '#c8372f', '#e98a2b'].forEach((color, i) => cable(pen, `M0 ${50 + i * 10}H18Q26 ${50 + i * 10} 30 60`, color)); for (const x of [140, 12]) { plastic(pen, x, 24, x > 100 ? 15 : 13, 72, 2, '#2461c4', '#0d2c66'); for (const y of [36, 84]) { pen.dot(x + 7, y, 3.6, '#173f87'); pen.dot(x + 7, y, 2.8, colors.stage, '#0008', .6); } } plastic(pen, 24, 18, 117, 84, 4, '#2766cf', '#0d2c66'); pen.path('M36 19V101M128 19V101', null, '#00000033', .8); for (const x of [30, 135]) for (const y of [25, 95]) screw(pen, x, y, 2.8, x + y, true);
+        pen.box(38, 70, 44, 22, 1.5, pen.fade(0, 70, 0, 92, '#ffffff', '#dfe3e8'), '#9ba1ab', .6); pen.text('SERVO', 60, 77.6, 7.5, '#1f4b9c', { weight: 800 }); pen.text('180°', 60, 86.6, 5.4, '#4d525b', { weight: 600 });
+        round(pen, 104, 60, 30, '#2158b8', '#0d2c66'); if (pen.isFine) { let marks = ''; for (let i = 0; i <= 12; i++) { const a = (i * 15) * Math.PI / 180, long = i % 3 ? 2 : 4; marks += `M${(104 + Math.sin(a) * 28.6).toFixed(2)} ${(60 - Math.cos(a) * 28.6).toFixed(2)}L${(104 + Math.sin(a) * (28.6 - long)).toFixed(2)} ${(60 - Math.cos(a) * (28.6 - long)).toFixed(2)}`; } pen.path(marks, null, '#cfe0ff', .9); }
         const angle = s?.angle ?? 90; pen.c.save(); pen.c.translate(104, 60); pen.c.rotate((90 - angle) * Math.PI / 180);
-        const arm = turn => { pen.c.save(); pen.c.rotate(turn); pen.path('M-7 0L-4 -46Q0 -51 4 -46L7 0Z', '#f1f3f7', '#a5abb5'); for (const y of [-42, -34, -26]) pen.dot(0, y, 1.5, '#7d838e'); pen.c.restore(); };
-        for (const turn of { single: [0], double: [0, Math.PI], cross: [0, Math.PI, Math.PI / 2, -Math.PI / 2] }[p.horn] ?? [0]) arm(turn);
-        pen.dot(0, 0, 10, '#f1f3f7', '#a5abb5'); pen.dot(0, 0, 3.6, '#7d838e'); pen.c.restore();
-        pen.text(`${Math.round(angle)}°`, 60, 34, 11, s?.isHeld ? '#ffffff' : '#a9c4f5', { weight: 700 });
+        const arm = (turn, isShadow) => { pen.c.save(); if (isShadow) pen.c.translate(1.4, 2.4); pen.c.rotate(turn); if (isShadow) pen.path('M-7.5 0L-4.4 -45Q0 -51 4.4 -45L7.5 0Z', '#00000047'); else { pen.path('M-7.5 0L-4.4 -45Q0 -51 4.4 -45L7.5 0Z', pen.fade(-7, 0, 7, 0, '#ffffff', '#eef0f3', '#bfc5cf'), '#8a909b', .8); for (const y of [-43, -36, -29, -22]) pen.dot(0, y, 1.5, '#5b616c', '#ffffff', .4); } pen.c.restore(); }, turns = { single: [0], double: [0, Math.PI], cross: [0, Math.PI, Math.PI / 2, -Math.PI / 2] }[p.horn] ?? [0];
+        for (const turn of turns) arm(turn, true); for (const turn of turns) arm(turn, false);
+        round(pen, 0, 0, 11, '#eef0f3', '#8a909b', .8); screw(pen, 0, 0, 4.6, 45, true); pen.c.restore();
+        pen.text(`${Math.round(angle)}°`, 58, 40, 13, s?.isHeld ? '#ffffff' : '#b9d0f8', { weight: 800 });
     },
     gripper(pen, d, p, s) {
-        ['#6b4a2b', '#c8372f', '#e98a2b'].forEach((color, i) => pen.path(`M0 ${50 + i * 10}H12Q18 ${50 + i * 10} 22 60`, null, color, 3)); pen.box(20, 30, 62, 60, 5, '#2461c4', '#123c80', 1.4); pen.text(`${Math.round(s?.angle ?? 90)}°`, 44, 46, 11, s?.isHeld ? '#ffffff' : '#a9c4f5', { weight: 700 }); pen.text('SERVO', 44, 78, 7, '#cfe0ff', { weight: 700 });
+        ['#6b4a2b', '#c8372f', '#e98a2b'].forEach((color, i) => cable(pen, `M0 ${50 + i * 10}H12Q18 ${50 + i * 10} 22 60`, color)); plastic(pen, 20, 30, 62, 60, 4, '#2766cf', '#0d2c66'); for (const x of [26, 76]) for (const y of [36, 84]) screw(pen, x, y, 2.6, x + y, true); pen.text(`${Math.round(s?.angle ?? 90)}°`, 46, 48, 12, s?.isHeld ? '#ffffff' : '#b9d0f8', { weight: 800 }); pen.box(30, 68, 32, 12, 1.5, '#f1f3f6', '#9ba1ab', .6); pen.text('SERVO', 46, 74.4, 6.4, '#1f4b9c', { weight: 800 });
         // The jaws stay parallel; at the widest they are 80 points from each other.
         const half = Math.min(1, (s?.gap ?? p.opening) / p.opening) * 40;
-        for (const side of [-1, 1]) { const y = 60 + side * half; pen.path(`M76 ${60 + side * 9}L112 ${y + side * 5}`, null, '#5b616c', 6); pen.path(`M106 ${y}H166V${y + side * 7}L158 ${y + side * 11}H106Z`, s?.isHolding ? '#ffb547' : '#c3c9d3', '#5b616c', 1.2); for (let x = 122; x <= 160; x += 8) pen.path(`M${x} ${y}v${side * 4}`, null, '#7d838e', 1.4); pen.dot(112, y + side * 5, 3, '#5b616c'); }
-        pen.dot(76, 60, 13, '#f1f3f7', '#a5abb5'); pen.dot(76, 60, 4, '#7d838e');
+        for (const side of [-1, 1]) { const y = 60 + side * half; pen.path(`M76 ${60 + side * 9}L112 ${y + side * 5}`, null, '#23262c', 7); pen.path(`M76 ${60 + side * 9}L112 ${y + side * 5}`, null, '#8a909b', 5); pen.path(`M76 ${59 + side * 9}L112 ${y - 1 + side * 5}`, null, '#ffffff66', 1.2); const color = s?.isHolding ? '#ffb547' : '#c3c9d3'; pen.path(`M106 ${y}H166V${y + side * 7}L158 ${y + side * 11}H106Z`, pen.fade(0, y, 0, y + side * 11, paler(color, .5), color, darker(color, .3)), '#4d525b', 1); for (let x = 118; x <= 162; x += 4) pen.path(`M${x} ${y}v${side * 3.4}`, null, '#4d525b', 1.5); screw(pen, 112, y + side * 5, 3.4, 30 * side); }
+        round(pen, 76, 60, 13, '#eef0f3', '#8a909b'); screw(pen, 76, 60, 4.6, 45, true);
     },
-    'dc-motor'(pen, d, p, s) { pen.path('M0 30H16M0 50H16', null, METAL, 2.6); pen.box(12, 14, 54, 52, 4, '#f0c23b', '#a5801c', 1.2); pen.box(12, 24, 10, 32, 1, '#c39a26'); pen.text('M', 42, 32, 13, '#6b4e08', { weight: 700 }); pen.text(rpm(s), 42, 52, 7.5, '#6b4e08', { weight: 600 }); wheel(pen, 92, 40, 30, s); pen.text('+', 5, 22, 7, '#ff8a82', { weight: 700 }); },
-    'encoder-motor'(pen, d, p, s) { d.pins.forEach(pin => pen.path(`M0 ${pin.y}H12`, null, METAL, 2.2)); pen.box(10, 10, 20, 70, 2, '#1f7a46', '#0f4427'); d.pins.forEach(pin => pen.text(pin.name, 20, pin.y, 5, '#dfffe9')); pen.box(30, 16, 46, 58, 4, METAL, '#8b919b', 1.2); pen.text('M', 53, 36, 13, '#3d424b', { weight: 700 }); pen.text(rpm(s), 53, 56, 7.5, '#3d424b', { weight: 600 }); wheel(pen, 106, 45, 32, s); },
+    'dc-motor'(pen, d, p, s) { for (const y of [30, 50]) leg(pen, `M0 ${y}H16`, 2.6); metal(pen, 9, 22, 12, 36, 2); pen.shadow(18, 14, 50, 52, 4, 2.4); pen.box(18, 14, 50, 52, 4, pen.fade(0, 14, 0, 66, '#8a909b', [.16, '#ffffff'], [.38, '#c9ced6'], [.75, '#9299a4'], '#5b616c'), '#5b616c', 1); pen.path('M25 14V66M61 14V66', null, '#00000033', .8); pen.text('M', 43, 33, 13, '#3d424b', { weight: 800 }); pen.text(rpm(s), 43, 51, 7.5, '#3d424b', { weight: 600 }); wheel(pen, 92, 40, 30, s); pen.text('+', 5, 22, 7, beside('#ff8a82'), { weight: 700 }); },
+    'encoder-motor'(pen, d, p, s) { d.pins.forEach((pin, i) => cable(pen, `M0 ${pin.y}H13`, ['#e8433a', '#33363d', '#f0c23b', '#42b45c', '#4b8dff', '#eceef2'][i], 2.2)); piece(pen, STRIP, 10, 10, '#1f7a46'); d.pins.forEach(pin => pen.text(pin.name, 20.5, pin.y, 5, '#fff', { weight: 600 })); pen.shadow(31, 15, 46, 60, 3, 2.4); pen.box(31, 15, 46, 60, 3, pen.fade(0, 15, 0, 75, '#8a909b', [.16, '#ffffff'], [.38, '#c9ced6'], [.75, '#9299a4'], '#5b616c'), '#5b616c', 1); pen.path('M38 15V75M70 15V75', null, '#00000033', .8); pen.text('M', 54, 37, 13, '#3d424b', { weight: 800 }); pen.text(rpm(s), 54, 56, 7.5, '#3d424b', { weight: 600 }); wheel(pen, 106, 45, 32, s); },
     a4988(pen, d, p, s) {
-        module(pen, d, '#8d2230', 3); pen.pads(d.pins); for (const { name, x, y } of d.pins) pen.text(name.replace(/\.\d$/, ''), x + (x < 40 ? 6 : -6), y, 4.4, '#ffe3e3', { align: x < 40 ? 'left' : 'right' });
-        pen.box(29, 34, 22, 30, 1, '#aeb4be', '#6e747e'); for (let i = 0; i < 5; i++) pen.box(31, 37 + i * 5.4, 18, 2.2, 0, '#8b919b'); pen.dot(40, 82, 5, '#d4d8de', '#8b919b'); pen.path('M37 82H43', null, '#5b626c', 1.2);
-        pen.text('A4988', 40, 9, 6.5, '#ffe3e3', { font: MONO }); pen.small(40, 98, '#4cf07a', s?.isOn ? .9 : 0); if (s) pen.text(s.parts === 1 ? '1' : `1/${s.parts}`, 40, 25, 6.5, '#ffd9a0', { weight: 700 });
+        pen.still(d.type, d, pen => { module(pen, d, '#9c2231', 3); pen.pads(d.pins); for (const { name, x, y } of d.pins) pen.text(name.replace(/\.\d$/, ''), x + (x < 40 ? 6 : -6), y, 4.4, '#fff', { align: x < 40 ? 'left' : 'right', weight: 600 });
+        pen.box(28, 33, 24, 32, 1, '#00000030'); pen.box(28, 32, 24, 32, 1, pen.fade(28, 32, 52, 64, '#eef0f3', '#b9bfc9', '#8a909b'), '#5b616c', .7); for (let i = 0; i < 5; i++) { pen.box(30, 35 + i * 5.8, 20, 3.2, .4, pen.fade(0, 35 + i * 5.8, 0, 38 + i * 5.8, '#ffffff', '#9aa0ab')); pen.box(30, 38.2 + i * 5.8, 20, 1.2, 0, '#5b616c'); } round(pen, 40, 82, 5.6, '#d9dde3', '#767c87'); screw(pen, 40, 82, 4, 40, true); bits(pen, ['r', 40, 71], ['C', 31, 96], ['C', 49, 96]);
+        pen.text('A4988', 40, 9, 6.5, '#fff', { font: MONO, weight: 700 }); }); pen.small(40, 98, '#4cf07a', s?.isOn ? .9 : 0); if (s) pen.text(s.parts === 1 ? '1' : `1/${s.parts}`, 40, 25, 6.5, '#ffd9a0', { weight: 700 });
     },
     nema17(pen, d, p, s) {
-        d.pins.forEach((pin, i) => { pen.path(`M0 ${pin.y}H18`, null, ['#e8433a', '#4b8dff', '#42b45c', '#2b2e34'][i], 3); pen.text(pin.name, 7, pin.y - 7, 6, '#c3c8d0', { weight: 700 }); });
-        pen.path('M26 5H102L112 15V85L102 95H26L16 85V15Z', '#2a2d33', '#0b0c0e', 1.4); pen.path('M31 12H97L105 20V80L97 88H31L23 80V20Z', '#c4c9d2', '#8b919b', 1);
-        for (const x of [31, 97]) for (const y of [20, 80]) pen.dot(x, y, 3.4, '#5b626c', '#3b4048'); pen.dot(64, 50, 25, '#d9dde3', '#8b919b', 1.2); shaft(pen, 64, 50, 20, s, '#e8433a'); pen.text('NEMA 17', 64, 82, 6.5, '#3d424b', { weight: 700 }); pen.text(turned(s), 64, 18, 7.5, '#3d424b', { weight: 600 });
+        pen.still(d.type, d, pen => { d.pins.forEach((pin, i) => { cable(pen, `M0 ${pin.y}H22`, ['#e8433a', '#4b8dff', '#42b45c', '#33363d'][i]); pen.text(pin.name, 7, pin.y - 7, 6, beside('#c3c8d0'), { weight: 700 }); });
+        pen.shadow(18, 5, 94, 90, 8, 3); pen.path('M26 5H102L112 15V85L102 95H26L16 85V15Z', pen.fade(16, 5, 112, 95, '#4a4d55', '#26282d', '#0d0e10'), '#050506', 1.2); pen.path('M31 11H97L106 20V80L97 89H31L22 80V20Z', pen.fade(22, 11, 106, 89, '#f6f8fa', [.3, '#c3c9d2'], [.55, '#e3e6eb'], '#9299a4'), '#767c87', .8);
+        for (const x of [31, 97]) for (const y of [20, 80]) { pen.dot(x, y, 4.4, '#8a909b', '#5b616c', .7); screw(pen, x, y, 3, x + y, true); } round(pen, 64, 50, 25.5, '#dfe3e8', '#8a909b'); pen.dot(64, 50, 21.6, null, '#8a909b', .8); }); shaft(pen, 64, 50, 18, s, '#e8433a'); pen.text('NEMA 17', 64, 82, 6.5, '#33363d', { weight: 700 }); pen.text(turned(s), 64, 18, 7.5, '#33363d', { weight: 600 });
     },
     '28byj-48'(pen, d, p, s) {
-        pen.box(6, 6, 62, 98, 3, '#1f7a46', '#0f4427', 1.2); for (const pin of d.pins) { pen.path(`M0 ${pin.y}H12`, null, METAL, 2.2); pen.text(pin.name, 15, pin.y, 5, '#dfffe9', { align: 'left' }); }
-        pen.box(38, 18, 14, 40, 1.5, BLACK, '#000'); pen.text('ULN2003', 45, 38, 5.5, '#9aa1ab', { font: MONO, turn: 90 }); for (let i = 0; i < 4; i++) pen.small(60, 20 + i * 10, '#ff5247', s?.coils?.[i] ? .9 : 0);
-        ['#f28a2e', '#ecd13b', '#ff8fc7', '#4b8dff', '#e8433a'].forEach((color, i) => pen.path(`M58 ${70 + i * 5}H76Q84 ${70 + i * 5} 88 ${62 + i * 3}`, null, color, 1.8)); pen.box(50, 66, 10, 28, 1.5, '#f1f3f7', '#a5abb5');
-        for (const y of [14, 96]) { pen.dot(126, y, 8, METAL, '#8b919b'); pen.dot(126, y, 3, '#17181b'); } pen.dot(126, 55, 39, '#d3d7de', '#8b919b', 1.4); pen.dot(126, 55, 33, null, '#a5abb5', .8); shaft(pen, 126, 40, 12, s, '#4b8dff'); pen.text('28BYJ-48', 126, 66, 6.5, '#3d424b', { weight: 700 }); pen.text(turned(s), 126, 77, 7.5, '#3d424b', { weight: 600 });
+        piece(pen, DRIVER, 6, 6, '#1f7a46'); for (const pin of d.pins) { leg(pen, `M0 ${pin.y}H10`, 2.2); pen.box(8, pin.y - 4.4, 6, 8.8, 1, '#17181b', '#050506', .5); pen.text(pin.name, 16, pin.y, 5, '#fff', { align: 'left', weight: 600 }); }
+        chip(pen, 36, 15, 15, 44, 'ULN2003', { legs: 'lr', pitch: 5, turn: 90, size: 6 }); for (let i = 0; i < 4; i++) { pen.small(60, 20 + i * 10, '#ff5247', s?.coils?.[i] ? .9 : 0); } bits(pen, ['R', 16, 92], ['R', 26, 92], ['r', 36, 66]);
+        ['#f28a2e', '#ecd13b', '#ff8fc7', '#4b8dff', '#e8433a'].forEach((color, i) => cable(pen, `M58 ${70 + i * 5}H76Q84 ${70 + i * 5} 88 ${62 + i * 3}`, color, 1.8)); pen.box(49, 65, 12, 30, 1.5, pen.fade(49, 0, 61, 0, '#ffffff', '#d9d6ca'), '#9a978b', .7);
+        for (const y of [14, 96]) { metal(pen, 117, y - 8, 18, 16, 8); pen.dot(126, y, 3.4, colors.stage, '#5b616c', .8); } pen.shadow(87, 16, 78, 78, 39, 3); pen.dot(126, 55, 39, pen.fade(92, 22, 160, 88, '#ffffff', [.3, '#c9ced6'], [.55, '#eceef2'], '#8a909b'), '#6e747e', 1); pen.dot(126, 55, 34, null, '#8a909b', .8); round(pen, 126, 40, 15, '#d9dde3', '#8a909b', .8); shaft(pen, 126, 40, 11, s, '#4b8dff'); pen.text('28BYJ-48', 126, 66, 6.5, '#33363d', { weight: 700 }); pen.text(turned(s), 126, 77, 7.5, '#33363d', { weight: 600 });
     },
     relay(pen, d, p, s) {
-        module(pen, d, '#1f4fa0'); d.pins.forEach(pin => { const isLeft = pin.x === 0; if (isLeft) pen.box(0, pin.y - 2, 10, 4, .5, GOLD); else { pen.box(94, pin.y - 9, 16, 18, 1.5, '#2f7fd6', '#1c4f88'); pen.dot(102, pin.y, 4.4, METAL, '#5b626c'); } pen.text(pin.name, isLeft ? 13 : 91, pin.y, 5, '#dbe6ff', { align: isLeft ? 'left' : 'right' }); });
-        pen.box(30, 24, 46, 48, 2, '#2f6fd0', '#173c78', 1.2); pen.text('SRD-05VDC', 53, 33, 5.5, '#cfe0ff', { weight: 700 }); pen.dot(66, 60, 2, '#cfe0ff'); pen.dot(66, 44, 1.4, '#cfe0ff'); pen.dot(66, 66, 1.4, '#cfe0ff'); pen.path(`M42 55H48L${s?.isOn ? '65 45' : '65 65'}`, null, s?.isOn ? '#ffe04a' : '#cfe0ff', 2);
-        pen.small(18, 12, '#4cf07a', s ? .7 : 0); pen.small(30, 12, '#ff5247', s?.isOn ? .9 : 0);
+        pen.still(d.type, d, pen => { module(pen, d, '#1f57b0'); const left = d.pins.filter(pin => !pin.x), right = d.pins.filter(pin => pin.x); spikes(pen, left.map(pin => ({ ...pin, x: 5 }))); screws(pen, 93, 10, 17, 60, right, 'r', '#2f9e57'); d.pins.forEach(pin => pen.text(pin.name, pin.x ? 90.5 : 12, pin.y, 5, '#fff', { align: pin.x ? 'right' : 'left', weight: 600 }));
+        plastic(pen, 29, 23, 48, 50, 2, '#2f6fd0', '#12306b'); pen.box(31, 25, 44, 46, 1.5, null, '#ffffff26', .7); pen.text('SRD-05VDC', 53, 33, 5.5, '#eef4ff', { weight: 700 }); pen.dot(66, 60, 2, '#eef4ff'); pen.dot(66, 44, 1.4, '#eef4ff'); pen.dot(66, 66, 1.4, '#eef4ff'); }); pen.path(`M42 55H48L${s?.isOn ? '65 45' : '65 65'}`, null, s?.isOn ? '#ffe04a' : '#eef4ff', 2);
+        bits(pen, ['t', 46, 13], ['d', 60, 13], ['r', 74, 13], ['r', 44, 81], ['r', 56, 81], ['C', 84, 82]); pen.small(16, 13, '#4cf07a', s ? .7 : 0); pen.small(30, 13, '#ff5247', s?.isOn ? .9 : 0);
     },
     keypad(pen, d, p, s) {
-        for (const pin of d.pins) { pen.path(`M${pin.x} 168V${pin.y}`, null, METAL, 2.4); pen.text(pin.name, pin.x, 163, 5, '#aeb4bd'); }
-        pen.box(0, 0, d.width, 170, 6, '#24272d', '#0b0c0e', 1.4); for (const pin of d.pins) pen.text(pin.name, pin.x, 163, 5, '#aeb4bd');
-        KEYPAD.forEach((name, i) => { const [x, y] = keypadKey(i), isDown = s?.pressed?.includes(i); pen.box(x - 13, y - 14 + (isDown ? 1 : 0), 26, 28, 4, isDown ? '#8ab8ff' : /[A-D*#]/.test(name) ? '#b8403a' : '#2f6fd0', '#101114', 1); pen.text(name, x, y + (isDown ? 1 : 0), 14, isDown ? '#10203a' : '#fff', { weight: 700 }); });
+        pen.still(d.type, d, pen => { pen.path('M26 168H114V178H26Z', '#c9ced6'); for (const pin of d.pins) leg(pen, `M${pin.x} 166V${pin.y}`, 2.4);
+        plastic(pen, 0, 0, d.width, 172, 6, '#26292f', '#050506'); pen.box(3, 3, d.width - 6, 166, 4, null, '#ffffff1f', .8); for (const pin of d.pins) pen.text(pin.name, pin.x, 163.6, 5, '#c3c8d0', { weight: 600 }); });
+        KEYPAD.forEach((name, i) => { const [x, y] = keypadKey(i), isDown = s?.pressed?.includes(i), color = isDown ? '#8ab8ff' : /[A-D*#]/.test(name) ? '#c03d36' : '#2f6fd0', at = y - 14 + (isDown ? 1.4 : 0); if (!isDown) pen.box(x - 13, y - 12, 27, 29, 4, '#00000073'); pen.box(x - 13, at, 26, 28, 4, pen.fade(x - 8, at, x + 8, at + 28, paler(color, .28), color, darker(color, .28)), '#08090a', 1); pen.path(`M${x - 9} ${at + 1.4}H${x + 9}`, null, '#ffffff66', .8); pen.text(name, x, at + 14.4, 14, isDown ? '#10203a' : '#fff', { weight: 700 }); });
     },
-    '74hc595'(pen, d, p, s) {
-        for (const pin of d.pins) pen.box(pin.x - 2, pin.y ? 48 : 0, 4, 12, .5, METAL); pen.box(2, 9, d.width - 4, 42, 2, BLACK, '#000'); pen.dot(6, 30, 3, '#0c0d0f');
-        for (const pin of d.pins) pen.text(pin.name, pin.x, pin.y ? 45 : 15, 3.9, '#c3c8d0'); pen.text('74HC595', 45, 23, 6.5, '#9aa1ab', { font: MONO }); for (let i = 0; i < 8; i++) { const isOn = s?.outputs >> i & 1; pen.dot(14 + i * 9, 34, 2.6, isOn ? '#ff5247' : '#3b3d42'); pen.glow(14 + i * 9, 34, 9, '#ff5247', isOn ? .7 : 0); }
-    },
+    '74hc595'(pen, d, p, s) { logicChip('74HC595')(pen, d, p); for (let i = 0; i < 8; i++) { const isOn = s?.outputs >> i & 1; pen.dot(14 + i * 9, 37.6, 2, isOn ? '#ff8a82' : '#4a4d55'); pen.glow(14 + i * 9, 37.6, 9, '#ff5247', isOn ? .7 : 0); } },
     'ir-receiver'(pen, d, p, s) {
-        for (const pin of d.pins) { pen.path(`M${pin.x} 40V60`, null, METAL, 2.2); } pen.box(3, 4, 34, 36, 3, '#1d1f23', '#000', 1.2); pen.dot(20, 19, 11, '#2b2e34', '#0b0c0e'); pen.dot(17, 16, 4, '#474b54'); d.pins.forEach(pin => pen.text(pin.name, pin.x, 35, 4, '#c3c8d0')); pen.glow(20, 19, 22, '#ff5247', s?.isActive ? .9 : 0);
+        for (const pin of d.pins) leg(pen, `M${pin.x} 38V60`, 2.2); plastic(pen, 3, 4, 34, 36, 2.6, '#26282d', '#050506'); pen.dot(20, 18, 12, pen.ball(20, 18, 12, '#6b6f79', '#2b2e34', '#0b0c0e'), '#050506', .8); pen.path('M12 15Q14 9.6 19 8.6', null, '#ffffff80', 1.6); d.pins.forEach(pin => pen.text(pin.name, pin.x, 35.4, 4, '#dfe3ea', { weight: 600 })); pen.glow(20, 19, 22, '#ff5247', s?.isActive ? .9 : 0);
     },
     'ir-remote'(pen, d, p, s) {
-        pen.box(0, 0, d.width, d.height, 10, '#e9ebef', '#a5abb5', 1.4); pen.box(4, 4, d.width - 8, d.height - 8, 7, '#23262c'); pen.dot(45, 3, 3.5, s?.isSending ? '#ff5247' : '#3b1d22'); pen.glow(45, 0, 26, '#ff5247', s?.isSending ? .9 : 0);
-        REMOTE.forEach((name, i) => { const [x, y] = remoteKey(i), isDown = s?.pressed?.includes(i); pen.dot(x, y, 10.5, isDown ? '#8ab8ff' : i < 5 ? '#3f66b5' : '#454a53', '#0b0c0e'); pen.text(name, x, y + .5, i === 2 ? 7 : 10, isDown ? '#10203a' : '#fff', { weight: 700 }); });
+        pen.dot(45, 1, 5, pen.ball(45, 1, 5, '#8a6470', s?.isSending ? '#ff5247' : '#3b1d22')); pen.glow(45, 0, 26, '#ff5247', s?.isSending ? .9 : 0); plastic(pen, 0, 2, d.width, d.height - 2, 10, '#eceef2', '#9ba1ab'); pen.box(4, 6, d.width - 8, d.height - 10, 7, pen.fade(4, 6, 86, 186, '#3a3d44', '#212328', '#131417'), '#08090a', .8); pen.dot(45, 46, 34, '#ffffff0a', '#ffffff14', .8);
+        REMOTE.forEach((name, i) => { const [x, y] = remoteKey(i), isDown = s?.pressed?.includes(i); if (!isDown) pen.dot(x + .8, y + 1.8, 10.8, '#00000080'); round(pen, x, y + (isDown ? .8 : 0), 10.5, isDown ? '#8ab8ff' : i < 5 ? '#3f6fd0' : '#4a4f59', '#08090a', .8); pen.text(name, x, y + .5, i === 2 ? 7 : 10, isDown ? '#10203a' : '#fff', { weight: 700 }); });
     },
 };
 
@@ -313,34 +225,15 @@ export function keyOf(part, key, code) {
     const own = part.properties.key; return own && (own.toLowerCase() === key.toLowerCase() || own.toUpperCase() === code.toUpperCase()) ? 'pressed' : null;
 }
 
-/** The shaft of a stepper with a mark that shows its angle. */
-function shaft(pen, x, y, radius, state, color) { pen.c.save(); pen.c.translate(x, y); pen.c.rotate((state?.turn ?? 0) * Math.PI * 2); pen.dot(0, 0, radius, '#f1f3f7', '#8b919b', 1); pen.path(`M0 0V${4 - radius}`, null, color, 3.4); pen.dot(0, 0, radius * .3, state?.isHeld ? '#3d424b' : '#a5abb5'); pen.c.restore(); }
 const turned = state => state ? `${(((state.angle % 360) + 360) % 360).toFixed(1)}°` : '';
 
-const twoLegs = pen => { pen.path('M12 30L10 38V50', null, METAL, 2); pen.path('M28 30L30 38V50', null, METAL, 2); };
 const rpm = state => state ? `${Math.round(state.speed)}` : '';
 const lux = value => value >= 1000 ? `${+(value / 1000).toFixed(1)} klx` : quantity(+value.toFixed(1), 'lx');
-export const ohms = value => value >= 1e6 ? quantity(+(value / 1e6).toPrecision(3), 'MΩ') : value >= 1000 ? quantity(+(value / 1000).toPrecision(3), 'kΩ') : quantity(+value.toPrecision(3), 'Ω');
-
 /** The coloured rings of a resistor: two digits, the power of ten and the tolerance. */
 function bands(value) {
     const colors = ['#1b1b1d', '#7b4a24', '#d23a32', '#e8852c', '#ecd13b', '#3f9d4b', '#3568d4', '#8448c4', '#8a8f98', '#f2f3f5'];
     let power = Math.floor(Math.log10(value)) - 1, digits = Math.round(value / 10 ** power); if (digits > 99) { digits /= 10; power++; }
     return [colors[Math.floor(digits / 10) % 10], colors[digits % 10], power === -1 ? '#c9a13b' : power === -2 ? '#c4c9d2' : colors[Math.min(9, power)], '#c9a13b'];
-}
-
-function lamp(pen, x, y, radius, color, light, off = color) {
-    const body = pen.c.createRadialGradient(x - 4, y - 6, 1, x, y, radius * 1.3), dark = mix(off, '#000000', off === color ? .5 : .25), at = light ** .7;
-    body.addColorStop(0, mix(mix(off, '#ffffff', .25), '#ffffff', at)); body.addColorStop(1, mix(dark, color, at));
-    pen.path(`M${x - radius} ${y + 11}V${y}A${radius} ${radius} 0 0 1 ${x + radius} ${y}V${y + 11}Z`, body, mix(dark, color, at * .6)); pen.glow(x, y, radius * 4.6, color, at * .85);
-}
-
-function knob(pen, x, y, radius, share) { const angle = (share * 270 - 135) * Math.PI / 180; pen.dot(x, y, radius, '#33373e', '#0d0e10', 1.2); pen.dot(x, y, radius - 4, '#454a53'); pen.path(`M${x + Math.sin(angle) * 5} ${y - Math.cos(angle) * 5}L${x + Math.sin(angle) * (radius - 2)} ${y - Math.cos(angle) * (radius - 2)}`, null, '#ffffff', 3); }
-
-function wheel(pen, x, y, radius, state) {
-    pen.dot(x, y, radius, '#1d1f23', '#000', 1.4); pen.dot(x, y, radius - 6, '#e3b73b', '#8f6f18');
-    pen.c.save(); pen.c.translate(x, y); pen.c.rotate((state?.turn ?? 0) * Math.PI * 2); for (let i = 0; i < 5; i++) { pen.c.rotate(Math.PI * 2 / 5); pen.box(-4, -radius + 9, 8, radius - 16, 3, i ? '#1d1f23' : '#fff6d8'); } pen.c.restore();
-    pen.dot(x, y, 6, '#f1f3f7', '#8b919b');
 }
 
 const picture = globalThis.document?.createElement('canvas');
@@ -380,8 +273,22 @@ export function controlAt(part, x, y) {
     switch (part.type) {
         case 'arduino-uno': return near(66, 22, 12) ? 'reset' : null;
         case 'arduino-nano': return near(119, 40, 9) ? 'reset' : null;
-        case 'esp32-devkit': case 'esp32-s3-devkit': return near(37, 34, 9) ? 'reset' : near(37, 76, 9) ? 'boot' : null;
-        case 'button': return near(30, 30, 20) ? 'press' : null;
+        case 'esp32-devkit': case 'esp32-s3-devkit': case 'esp32-c3-devkit': return near(37, 34, 9) ? 'reset' : near(37, 76, 9) ? 'boot' : null;
+        case 'esp32-wroom-38': return near(37, 34, 9) ? 'reset' : near(37, 76, 9) ? 'boot' : null;
+        case 'esp32-c3-mini': return near(26.5, 52.5, 6.5) ? 'reset' : near(26.5, 28, 6.5) ? 'boot' : null;
+        case 'pico-2': return near(48, 49, 9) ? 'boot' : null;
+        case 'esp32-cam': return near(150, 55, 10) ? 'reset' : null;
+        case 'button': case 'push-button': return near(30, 30, 20) ? 'press' : null;
+        case 'emergency-stop': return near(45, 43, 32) ? 'toggle:isPressed' : null;
+        case 'microswitch': return x > 22 && y < 24 ? 'press' : null;
+        case 'rocker-switch': return x > 8 && x < 52 && y > 10 && y < 48 ? `choose:position:${x < 24 ? 'left' : x > 36 ? 'right' : 'middle'}` : null;
+        case 'encoder': return near(35, 38, 20) ? 'spin:35,38' : null;
+        case 'encoder-module': return near(40, 40, 24) ? 'spin:40,40' : null;
+        case 'multimeter': case 'multimeter-rotary': { const dial = DIALS[part.type]; if (!near(dial.x, dial.y, dial.far) || near(dial.x, dial.y, 8)) return null; const angle = (Math.atan2(x - dial.x, dial.y - y) * 180 / Math.PI + 360) % 360, far = at => Math.abs((angle - at + 540) % 360 - 180); return `choose:dial:${dial.places.reduce((best, place) => far(place[1]) < far(best[1]) ? place : best)[0]}`; }
+        case 'oscilloscope': case 'logic-analyser': return KEYS[part.type].find(([left, top, width]) => x >= left && x <= left + width && y >= top && y <= top + 12)?.[3] ?? null;
+        case 'trimmer': return near(10, 13, 8) ? 'dial:10,13,value,0,100' : null;
+        case 'rheostat': return y < 28 ? 'slide:14,92,value,0,100' : null;
+        case 'bench-supply': return near(160, 26, 16) ? 'dial:160,26,voltage,0,30' : near(160, 66, 16) ? 'dial:160,66,limit,0,5' : x >= 82 && x <= 120 && y >= 78 && y <= 100 ? 'toggle:isOn' : null;
         case 'slide-switch': return x > 6 && x < 54 && y > 4 && y < 30 ? 'switch' : null;
         case 'potentiometer': return near(30, 30, 24) ? 'knob' : null;
         case 'joystick': return near(50, 48, 37) ? 'stick' : null;

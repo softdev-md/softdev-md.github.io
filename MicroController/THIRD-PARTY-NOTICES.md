@@ -9,8 +9,11 @@ MicrocontrollerStudio использует компоненты других а�
 |---|---|---|---|
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.96.0 | `src/Presentation/MicrocontrollerStudio.Framework/wwwroot/icons` | ISC, текст ниже; 21 значок деталей в конце файла нарисован для этого проекта |
 | [esp32sim](https://github.com/mikroverk/esp32sim) | 0.5.0, ревизия `60e94fc3` | `src/Presentation/MicrocontrollerStudio.Editor/wwwroot/engine/esp32/esp32.wasm` | MIT; коэффициенты АЦП взяты из ESP-IDF, Apache-2.0 |
-| ПЗУ ESP32 и ESP32-S3 из [esp-rom-elfs](https://github.com/espressif/esp-rom-elfs) | rev300, rev0 | там же, `*_rom.bin` | Apache-2.0 |
-| Загрузчики из [ESP-IDF](https://github.com/espressif/esp-idf) | 5.5.4 | там же, `*_bootloader.bin` | Apache-2.0 |
+| ПЗУ ESP32, ESP32-S3 и ESP32-C3 из [esp-rom-elfs](https://github.com/espressif/esp-rom-elfs) | rev300, rev0, rev3 | там же, `*_rom.bin` | Apache-2.0 |
+| Загрузчики из [ESP-IDF](https://github.com/espressif/esp-idf) | 5.5.4, для ESP32-C3 ветка release/v5.5 (a45de8ccca1) | там же, `*_bootloader.bin` | Apache-2.0 |
+| [picoem](https://github.com/0x4D44/picoem) | ревизия `8e20a82e` | `src/Presentation/MicrocontrollerStudio.Editor/wwwroot/engine/rp2350/rp2350.wasm`, наши правки в `src/Native/rp2350/picoem.patch` | MIT или Apache-2.0, здесь MIT |
+| ПЗУ RP2350 из [pico-bootrom-rp2350](https://github.com/raspberrypi/pico-bootrom-rp2350) | | там же, `rp2350_rom.bin` | BSD-3-Clause, текст в той же папке |
+| [MuJoCo](https://github.com/google-deepmind/mujoco), пакет `@mujoco/mujoco` | 4.2.0 | `src/Presentation/MicrocontrollerStudio.Editor/wwwroot/engine/mujoco` | Apache-2.0, текст в той же папке |
 | [Стандартные скетчи Arduino](https://github.com/arduino/arduino-examples) | | `src/Libraries/MicrocontrollerStudio.Circuits/Sketches/sketches.json` | CC0 1.0 |
 | Шрифты Inter, JetBrains Mono | Fontsource 6 | `src/Presentation/MicrocontrollerStudio.Editor/wwwroot/fonts` | SIL OFL 1.1, авторы и текст в той же папке |
 
@@ -20,7 +23,7 @@ MicrocontrollerStudio использует компоненты других а�
 
 ## Что приложение скачивает само
 
-По кнопке «Установить» приложение скачивает [arduino-cli](https://github.com/arduino/arduino-cli) (GPL-3.0) и пакеты плат с сайтов Arduino и Espressif. Это отдельные программы: в состав приложения они не входят и запускаются как внешние.
+По кнопке «Установить» приложение скачивает [arduino-cli](https://github.com/arduino/arduino-cli) (GPL-3.0) и пакеты плат с сайтов Arduino и Espressif, а для Raspberry Pi Pico 2 с GitHub: [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 (LGPL-2.1) с [компилятором ARM](https://github.com/earlephilhower/pico-quick-toolchain) (GPL-3.0 с исключением для библиотек GCC). Это отдельные программы: в состав приложения они не входят и запускаются как внешние.
 
 ## Что ещё лежит в Setup для Windows
 
@@ -33,7 +36,7 @@ Setup ставит рядом с приложением отдельные пр�
 | avr-gcc, binutils, avr-libc | 7.3.0-atmel3.6.1-arduino7 | GPL-3.0 с исключением для библиотек GCC, BSD | [arduino/toolchain-avr](https://github.com/arduino/toolchain-avr) |
 | avrdude, dfu-util, ctags и программы поиска плат | как в пакете Arduino | GPL-2.0, GPL-3.0 | [arduino](https://github.com/arduino) |
 | Ядро Arduino ESP32 и библиотеки ESP-IDF | 3.3.13 | LGPL-2.1, Apache-2.0 | [espressif/arduino-esp32](https://github.com/espressif/arduino-esp32/tree/3.3.13) |
-| Компилятор Xtensa (GCC) | esp-14.4.0_20261030 | GPL-3.0 с исключением для библиотек GCC | [espressif/crosstool-NG](https://github.com/espressif/crosstool-NG) |
+| Компиляторы Xtensa и RISC-V (GCC) | esp-14.4.0_20261030 | GPL-3.0 с исключением для библиотек GCC | [espressif/crosstool-NG](https://github.com/espressif/crosstool-NG) |
 | esptool, mkspiffs, mklittlefs | 5.3.1, 0.2.3, 4.0.2 | GPL-2.0, MIT | [espressif/esptool](https://github.com/espressif/esptool) |
 | Библиотеки Arduino | | у каждой своя, текст в её папке | адрес в `library.properties` каждой библиотеки |
 | Загрузчик Microsoft Edge WebView2 Runtime | | условия Microsoft | |

@@ -1,5 +1,5 @@
 /* Icons, number fields and the docking layout. The colours are the variables of the application. */
-* { scrollbar-width: thin; scrollbar-color: #47474d transparent; }
+* { scrollbar-width: thin; scrollbar-color: var(--ms-scroll) transparent; }
 
 .glyph { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.14em; }
 
@@ -17,7 +17,18 @@
 .dock-pane { position: absolute; padding: 30px 2px 2px; pointer-events: none; min-width: 0; }
 .dock-pane > * { pointer-events: auto; height: 100%; overflow: hidden; border-radius: 0 0 4px 4px; }
 .dock-frame[hidden], .dock-pane[hidden] { display: none; }
-.dock-tabs { position: relative; display: flex; height: 28px; pointer-events: auto; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--ms-line); }
+.dock-bar { position: relative; display: flex; height: 28px; pointer-events: auto; border-bottom: 1px solid var(--ms-line); }
+.dock-tabs { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: none; }
+.dock-collapse { display: grid; flex: none; place-items: center; width: 26px; padding: 0; color: var(--ms-text-3); background: none; border: 0; border-radius: 4px; font-size: 14px; cursor: pointer; }
+.dock-collapse:hover { background: var(--ms-hover); color: var(--ms-text); }
+/* A collapsed group: only its names, beside the edge */
+.dock-frame.is-strip .dock-bar { border-bottom: 0; }
+.dock-frame.is-strip .dock-tab { cursor: pointer; border-radius: 4px; }
+.dock-frame.is-strip .dock-tab:hover { background: var(--ms-hover); color: var(--ms-text); }
+.dock-frame.is-vertical .dock-bar { flex-direction: column-reverse; width: 28px; height: 100%; }
+.dock-frame.is-vertical .dock-tabs { flex-direction: column; }
+.dock-frame.is-vertical .dock-tab { flex: none; width: 28px; padding: 10px 0; writing-mode: vertical-rl; }
+.dock-frame.is-vertical .dock-collapse { width: 28px; height: 26px; }
 .dock-tabs::-webkit-scrollbar { display: none; }
 .dock-tab { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 12px; color: var(--ms-text-3); white-space: nowrap; cursor: default; touch-action: none; user-select: none; outline-offset: -2px; }
 .dock-tab:hover { color: var(--ms-text-2); }

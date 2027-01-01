@@ -1,7 +1,9 @@
 // What is plugged into the breadboards. The nets come from the C# side, which finds the same; here it is for the hands and the eyes.
 import { toCanvas, toPart } from './geometry.js';
 
-const layouts = new WeakMap(), key = (x, y) => `${Math.round(x)} ${Math.round(y)}`;
+const layouts = new WeakMap(), key = (x, y) => isNear(x) && isNear(y) ? `${Math.round(x)} ${Math.round(y)}` : '';
+/** A pin of a part that stands aslant is seldom right over a hole. */
+const isNear = value => Math.abs(value - Math.round(value)) < .3;
 
 function holesOf(descriptor) { let holes = layouts.get(descriptor); if (!holes) layouts.set(descriptor, holes = new Map(descriptor.pins.map(({ name, x, y }) => [key(x, y), name]))); return holes; }
 

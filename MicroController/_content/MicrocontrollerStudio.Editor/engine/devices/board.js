@@ -48,7 +48,7 @@ export class Board {
         if (this.program) chip.load(this.program);
         chip.usart.onByte = byte => { this.#sent++; io.serial(byte); };
         chip.twi.bus = new Bus(this);
-        for (const { pin, name } of this.pins) io.watch(name, volts => this.#sense(pin, volts));
+        for (const { pin, name } of this.pins) { io.watch(name, volts => this.#sense(pin, volts)); for (const level of [1.5, 3]) io.cross([name, 'GND.1'], (volts, ground) => volts - ground - level); }
         io.watch('RESET', volts => { if (this.#isReady) this.#hold(volts < 1.5); });
     }
 

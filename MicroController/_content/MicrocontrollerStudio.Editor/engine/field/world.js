@@ -135,6 +135,9 @@ export class World {
     /** What a rangefinder measures, in centimetres; it does not hear what is farther than 4 metres. */
     distance(part) { const { x, y, angle } = this.#placeOf(part), shapes = [this.#edge, ...this.#solids, ...this.#things.shapes]; return Math.min(...CONE.map(turn => rayTo(shapes, x, y, angle + turn))); }
 
+    /** The way of a narrow beam from a part, turned by an angle with the clock, in centimetres. */
+    ray(part, turn = 0) { const { x, y, angle } = this.#placeOf(part), shapes = [this.#edge, ...this.#solids, ...this.#things.shapes]; return rayTo(shapes, x, y, angle + turn); }
+
     /** What the floor under a line sensor reflects, in percent. */
     reflection(part) {
         const { x, y } = this.#placeOf(part); let ink = 0;
@@ -157,7 +160,7 @@ export class World {
     /** What the page draws: where the robot and the things are, what its sensors read and where the servos have turned them. */
     frame() {
         const readings = {}, turns = {}, grips = {}; for (const [part, { gap, isLifted, held }] of this.#grips) grips[part] = { gap, isLifted, held: held ? this.#things.indexOf(held) : -1 };
-        for (const { id, part } of this.#simulation.items) if (this.has(id)) { if (part.type === 'hc-sr04') { readings[id] = this.distance(id); turns[id] = this.#turnOf(this.#mounts.get(id)); } else if (part.type === 'line-sensor') readings[id] = this.reflection(id); }
+        for (const { id, part } of this.#simulation.items) if (this.has(id)) { if (part.type === 'hc-sr04') { readings[id] = this.distance(id); turns[id] = this.#turnOf(this.#mounts.get(id)); } else if (part.type === 'vl53l0x') { readings[id] = this.ray(id); turns[id] = this.#turnOf(this.#mounts.get(id)); } else if (part.type === 'line-sensor') readings[id] = this.reflection(id); }
         return { ...this.pose, speed: this.#speed, isTouching: this.isTouching, readings, turns, grips, things: this.#things.places };
     }
 }

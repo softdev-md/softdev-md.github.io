@@ -1,16 +1,20 @@
 // The canvas where the circuit is built: choosing, moving, wiring, zoom, touch, and the hands on the parts while the circuit runs.
-import { GRID, boundsOf, centerOf, simplify, snap, toCanvas } from './geometry.js';
+import { GRID, boundsOf, centerOf, inwards, simplify, snap, toCanvas } from './geometry.js';
 import { controlAt, drawPart } from './parts.js';
 import { through } from './router.js';
-import { trace } from './scene.js';
+import { trace, widthOf } from './scene.js';
 import { quantity } from './units.js';
+import { colors } from './theme.js';
 
 // CLOSE is the largest scale that a circuit is shown with when it is fitted: around a single part there is place for more.
+/** A current in words: the unit suits its size. */
+const ampere = value => value >= 1 ? quantity(value.toFixed(2), 'A') : value >= 1e-4 ? quantity((value * 1e3).toFixed(value < .01 ? 2 : 1), 'mA') : quantity((value * 1e6).toFixed(0), 'µA');
+
 const LEAST = .15, MOST = 8, CLOSE = 1.4, CLICK = 4;
 
 export class Canvas {
     #abort = new AbortController(); #observer; #pointers = new Map(); #drag = null; #wire = null; #hover = null; #shift = null; #moved = null; #ghost = null; #pinch = null; #frame = null; #width = 0; #height = 0; #at = null; #told = 0;
-    x = 0; y = 0; scale = 1; isFit = true; isDirty = true; isPanning = false; selection = new Set(); options = { grid: true, labels: true, levels: true };
+    x = 0; y = 0; scale = 1; isFit = true; isDirty = true; isPanning = false; selection = new Set(); options = { grid: true, labels: true, levels: true, currents: false }; #drawn = 0;
 
     /** @param host { scene, isRunning(), selected, moved, connected, routed, changed, input, placed, opened, zoomed, probed } */
     constructor(canvas, host) {
@@ -185,13 +189,30 @@ export class Canvas {
     // ───────── Hands on the parts
 
     #operate(x, y, isStart) {
-        const drag = this.#drag, { part, control } = drag, turn = (dx, dy) => part.rotation === 90 ? [dy, -dx] : part.rotation === 180 ? [-dx, -dy] : part.rotation === 270 ? [-dy, dx] : [dx, dy];
+        const drag = this.#drag, { part, control } = drag, turn = (dx, dy) => inwards(part, dx, dy);
         const { scene } = this.host, now = scene.parts.get(part.id) ?? part;
         if (control === 'press') { if (isStart) this.host.input(part.id, 'pressed', true); }
         else if (control.startsWith('key:')) { if (isStart) this.host.input(part.id, control, true); }
         else if (control === 'reset' || control === 'boot') { if (isStart) this.host.input(part.id, control, true); }
         else if (control === 'switch') { if (isStart) this.host.changed(part.id, 'isRight', !now.properties.isRight, true); }
         else if (control === 'motion') { if (isStart) this.host.changed(part.id, 'hasMotion', true, true); }
+        else if (control.startsWith('toggle:')) { const name = control.slice(7); if (isStart) this.host.changed(part.id, name, !now.properties[name], true); }
+        else if (control.startsWith('choose:')) { const [, name, ...value] = control.split(':'); if (isStart) this.host.changed(part.id, name, value.join(':'), true); }
+        else if (control.startsWith('next:') || control.startsWith('back:')) {
+            if (!isStart) return;
+            const name = control.slice(5), { options } = scene.descriptorOf(part).properties.find(property => property.name === name), at = options.indexOf(now.properties[name]), isEndless = options.length < 10, to = at + (control[0] === 'n' ? 1 : -1);
+            this.host.changed(part.id, name, options[isEndless ? (to + options.length) % options.length : Math.max(0, Math.min(options.length - 1, to))], true);
+        } else if (control.startsWith('dial:') || control.startsWith('spin:')) {
+            const [cx, cy, name = 'position', min, max] = control.slice(5).split(','), [px, py] = toCanvas(part, scene.descriptorOf(part), +cx, +cy), [dx, dy] = turn(x - px, y - py), angle = Math.atan2(dx, -dy) * 180 / Math.PI;
+            if (isStart) { Object.assign(drag, { angle, name, value: now.properties[name], travel: 0 }); return; }
+            // The hand turns the knob from where it has taken it; a knob with ends stops there, an encoder goes round and round.
+            drag.travel += (angle - drag.angle + 540) % 360 - 180; drag.angle = angle;
+            if (control[0] === 's') { const value = drag.value + Math.round(drag.travel / 360 * now.properties.steps); if (value !== now.properties[name]) this.host.changed(part.id, name, value, false); }
+            else { const { step } = scene.descriptorOf(part).properties.find(property => property.name === name), value = Math.max(+min, Math.min(+max, drag.value + drag.travel / 270 * (max - min))); this.host.changed(part.id, name, +(Math.round(value / step) * step).toFixed(4), false); }
+        } else if (control.startsWith('slide:')) {
+            const [left, width, name, min, max] = control.slice(6).split(','), [px, py] = toCanvas(part, scene.descriptorOf(part), +left, 0), share = Math.max(0, Math.min(1, turn(x - px, y - py)[0] / width));
+            drag.name = name; this.host.changed(part.id, name, Math.round((+min + share * (max - min)) * 10) / 10, false);
+        }
         else if (control === 'knob') {
             if (isStart) return;
             const [cx, cy] = toCanvas(part, scene.descriptorOf(part), 30, 30), [dx, dy] = turn(x - cx, y - cy), angle = Math.atan2(dx, -dy) * 180 / Math.PI, value = Math.round(Math.min(1, Math.max(0, (angle + 135) / 270)) * 1000) / 10;
@@ -203,13 +224,17 @@ export class Canvas {
         }
     }
 
-    #release({ part, control, isMoved }) {
+    #release({ part, control, isMoved, name }) {
+        const click = () => { this.host.input(part.id, 'pressed', true); setTimeout(() => this.host.input(part.id, 'pressed', false), 150); };
+        // A short click on the knob of an encoder presses its button.
+        if (control.startsWith('spin:') && !isMoved) click();
+        else if (name) this.host.changed(part.id, name, this.host.scene.parts.get(part.id)?.properties[name] ?? 0, true);
         if (control === 'press') this.host.input(part.id, 'pressed', false);
         else if (control.startsWith('key:')) this.host.input(part.id, control, false);
         else if (control === 'reset' || control === 'boot') this.host.input(part.id, control, false);
         else if (control === 'motion') this.host.changed(part.id, 'hasMotion', false, true);
         else if (control === 'knob') this.host.changed(part.id, 'value', this.host.scene.parts.get(part.id)?.properties.value ?? 0, true);
-        else if (control === 'stick') { if (isMoved) { this.host.changed(part.id, 'horizontal', 0, true); this.host.changed(part.id, 'vertical', 0, true); } else { this.host.input(part.id, 'pressed', true); setTimeout(() => this.host.input(part.id, 'pressed', false), 150); } }
+        else if (control === 'stick') { if (isMoved) { this.host.changed(part.id, 'horizontal', 0, true); this.host.changed(part.id, 'vertical', 0, true); } else click(); }
     }
 
     #show(found) {
@@ -221,49 +246,58 @@ export class Canvas {
     // ───────── Drawing
 
     draw() {
+        // The dots of the currents go on while the circuit runs.
+        const now = performance.now(), passed = Math.min(.1, (now - this.#drawn) / 1000); this.#drawn = now;
+        if (this.options.currents && this.host.isRunning() && this.host.scene.flow(passed)) this.isDirty = true;
         if (!this.isDirty || !this.#width) return;
         this.isDirty = false;
         const { context: c, scale } = this, { scene } = this.host, ratio = devicePixelRatio || 1, [left, top] = this.toWorld(0, 0), [right, bottom] = this.toWorld(this.#width, this.#height), hover = this.#hover;
-        c.setTransform(ratio, 0, 0, ratio, 0, 0); c.fillStyle = '#1b1c20'; c.fillRect(0, 0, this.#width, this.#height);
+        c.setTransform(ratio, 0, 0, ratio, 0, 0); c.fillStyle = colors.stage; c.fillRect(0, 0, this.#width, this.#height);
         if (this.options.grid) this.#grid(c, left, top, right, bottom);
         c.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * this.x, ratio * this.y);
-        scene.draw(c, { visible: { left, top, right, bottom }, shift: this.#shift, selection: this.selection, hover: hover && (hover.kind === 'part' || hover.kind === 'wire') ? hover.key : null, labels: this.options.labels && scale > .55, levels: this.options.levels && this.host.isStarted(), moved: this.#moved });
+        scene.draw(c, { visible: { left, top, right, bottom }, shift: this.#shift, selection: this.selection, hover: hover && (hover.kind === 'part' || hover.kind === 'wire') ? hover.key : null, labels: this.options.labels && scale > .55, levels: this.options.levels && this.host.isStarted(), currents: this.options.currents && this.host.isStarted(), moved: this.#moved });
         scene.circuit.probes.forEach((pin, i) => this.#probe(c, pin, i));
         if (this.#ghost) { c.save(); c.globalAlpha = .65; c.translate(this.#ghost.x, this.#ghost.y); const descriptor = scene.catalog.get(this.#ghost.type); drawPart(c, { type: this.#ghost.type, properties: Object.fromEntries((descriptor.properties ?? []).map(item => [item.name, item.default])) }, descriptor, null); c.restore(); this.#landing(c, scene.landingOf([{ id: '', rotation: 0, ...this.#ghost }])); }
         if (this.#shift) this.#landing(c, scene.landingOf(scene.circuit.parts.filter(part => this.#shift.ids.has(part.id)), this.#shift));
-        if (hover?.kind === 'pin') { const { point: [x, y] } = scene.endOf(hover.pin, this.#shift); c.beginPath(); c.arc(x, y, 5, 0, Math.PI * 2); c.strokeStyle = '#ffffff'; c.lineWidth = 1.5; c.stroke(); this.#net(c, hover.pin); }
+        if (hover?.kind === 'pin') { const { point: [x, y] } = scene.endOf(hover.pin, this.#shift); c.beginPath(); c.arc(x, y, 5, 0, Math.PI * 2); c.strokeStyle = colors.ring; c.lineWidth = 1.5; c.stroke(); this.#net(c, hover.pin); }
         if (this.#wire) this.#drawWire(c);
-        if (this.#frame) { const box = this.#frame; c.fillStyle = '#4d90ff22'; c.strokeStyle = '#4d90ff'; c.lineWidth = 1 / scale; c.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top); c.strokeRect(box.left, box.top, box.right - box.left, box.bottom - box.top); }
+        if (this.#frame) { const box = this.#frame; c.fillStyle = colors.chosen + '22'; c.strokeStyle = colors.chosen; c.lineWidth = 1 / scale; c.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top); c.strokeRect(box.left, box.top, box.right - box.left, box.bottom - box.top); }
         c.setTransform(ratio, 0, 0, ratio, 0, 0);
         if (hover?.kind === 'pin' && this.#at) this.#hint(c, hover.pin);
+        if (hover?.kind === 'wire' && this.#at && this.host.isStarted()) { const flow = scene.flows.get(hover.wire.id); if (flow) this.#note(c, `${ampere(Math.abs(flow.current))}   ${quantity(Math.abs(scene.volts[hover.wire.from] ?? 0).toFixed(2), 'V')}`); }
     }
 
     #grid(c, left, top, right, bottom) {
         let step = GRID; while (step * this.scale < 9) step *= 5;
-        c.fillStyle = '#33353c'; const size = this.scale > 1.6 ? 1.6 : 1.1;
+        c.fillStyle = colors.grid; const size = this.scale > 1.6 ? 1.6 : 1.1;
         for (let x = Math.ceil(left / step) * step; x <= right; x += step) for (let y = Math.ceil(top / step) * step; y <= bottom; y += step) c.fillRect(x * this.scale + this.x - size / 2, y * this.scale + this.y - size / 2, size, size);
     }
 
     /** Shows into which holes the pins come: green ones are free, in a red one there is another pin. */
-    #landing(c, places) { c.lineWidth = 1.6; for (const { x, y, isFree } of places) { c.beginPath(); c.arc(x, y, 4.4, 0, Math.PI * 2); c.strokeStyle = isFree ? '#4cf08a' : '#ff4b3e'; c.stroke(); } }
+    #landing(c, places) { c.lineWidth = 1.6; for (const { x, y, isFree } of places) { c.beginPath(); c.arc(x, y, 4.4, 0, Math.PI * 2); c.strokeStyle = isFree ? colors.free : colors.taken; c.stroke(); } }
 
     /** Shows the other pins of the net of a pin. */
-    #net(c, pin) { const { scene } = this.host, net = scene.circuit.nets[(scene.nets.get(pin) ?? 0) - 1]; if (!net || net.length < 2) return; c.strokeStyle = '#ffd34d'; c.lineWidth = 1.4; for (const other of net) { if (other === pin) continue; const { point: [x, y] } = scene.endOf(other, this.#shift); c.beginPath(); c.arc(x, y, 4.2, 0, Math.PI * 2); c.stroke(); } }
+    #net(c, pin) { const { scene } = this.host, net = scene.circuit.nets[(scene.nets.get(pin) ?? 0) - 1]; if (!net || net.length < 2) return; c.strokeStyle = colors.net; c.lineWidth = 1.4; for (const other of net) { if (other === pin) continue; const { point: [x, y] } = scene.endOf(other, this.#shift); c.beginPath(); c.arc(x, y, 4.2, 0, Math.PI * 2); c.stroke(); } }
 
     #probe(c, pin, i) {
-        const { point: [x, y], exit: [dx, dy] } = this.host.scene.endOf(pin, this.#shift), color = ['#62a0ff', '#4cc38a', '#f5a524', '#ff7b74', '#b07cff', '#35c5d8', '#ff8fc7', '#f2e24b'][i % 8], tx = x - dx * 9, ty = y - dy * 9;
-        c.beginPath(); c.arc(tx, ty, 5.4, 0, Math.PI * 2); c.fillStyle = color; c.fill(); c.strokeStyle = '#0d0e10'; c.lineWidth = 1; c.stroke(); c.fillStyle = '#0d0e10'; c.font = '700 7px Inter, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(`${i + 1}`, tx, ty + .4);
+        const { point: [x, y], exit: [dx, dy] } = this.host.scene.endOf(pin, this.#shift), color = colors.series[i % 8], tx = x - dx * 9, ty = y - dy * 9;
+        c.beginPath(); c.arc(tx, ty, 5.4, 0, Math.PI * 2); c.fillStyle = color; c.fill(); c.strokeStyle = colors.edge; c.lineWidth = 1; c.stroke(); c.fillStyle = colors.onSeries; c.font = '700 7px Inter, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(`${i + 1}`, tx, ty + .4);
     }
 
     #drawWire(c) {
         const { from, corners, to } = this.#wire, start = this.host.scene.endOf(from), target = this.#hover?.kind === 'pin' && this.#hover.pin !== from ? this.host.scene.endOf(this.#hover.pin) : { point: [snap(to[0]), snap(to[1])] }, points = through(start, corners, target);
         if (points.length < 2) return;
-        trace(c, points); c.lineJoin = c.lineCap = 'round'; c.strokeStyle = '#0d0e10'; c.lineWidth = 4.4; c.stroke(); c.strokeStyle = '#8ab8ff'; c.lineWidth = 2.6; c.stroke();
+        trace(c, points); c.lineJoin = c.lineCap = 'round'; const width = widthOf({ size: this.options.wireSize }); c.strokeStyle = colors.edge; c.lineWidth = width + 1.8; c.stroke(); c.strokeStyle = this.options.wireColor ?? colors.draft; c.lineWidth = width; c.stroke();
     }
 
     #hint(c, pin) {
         const { scene } = this.host, dot = pin.indexOf('.'), part = scene.parts.get(pin.slice(0, dot)), volts = this.host.isStarted() ? scene.volts[pin] : undefined;
-        const text = `${part.label} · ${pin.slice(dot + 1)}${volts === undefined ? '' : `   ${quantity(volts.toFixed(2), 'V')}`}`; c.font = '600 12px Inter, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+        this.#note(c, `${part.label} · ${pin.slice(dot + 1)}${volts === undefined ? '' : `   ${quantity(volts.toFixed(2), 'V')}`}`);
+    }
+
+    /** Writes a few words beside the mouse. */
+    #note(c, text) {
+        c.font = '600 12px Inter, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
         const width = c.measureText(text).width + 18, x = Math.min(this.#width - width - 6, this.#at[0] + 14), y = Math.max(6, this.#at[1] - 36); c.fillStyle = '#000000e0'; c.beginPath(); c.roundRect(x, y, width, 25, 5); c.fill(); c.fillStyle = '#fff'; c.fillText(text, x + 9, y + 13);
     }
 }

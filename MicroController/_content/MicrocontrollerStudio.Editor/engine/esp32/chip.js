@@ -27,6 +27,12 @@ export function partitions() {
     return table;
 }
 
+/** Finds the piece of a program in `SketchData.Calls` by an address: gives a function that tells where its numbers are. */
+export function piecesOf(calls) {
+    const pieces = []; for (let at = 0; at < calls.length; at += 5 + calls[at + 4] * 2) pieces.push(at);
+    return address => { let low = 0, high = pieces.length; while (low < high) { const middle = low + high >> 1; if (calls[pieces[middle]] <= address) low = middle + 1; else high = middle; } const at = pieces[low - 1]; return at !== undefined && address < calls[at + 1] ? at : undefined; };
+}
+
 /** Where the applications of a whole image begin. */
 function applicationsOf(image) {
     const view = new DataView(image.buffer, image.byteOffset), places = [];
@@ -40,15 +46,17 @@ export class Esp32 {
     halt = null;
 
     /**
-     * @param chip 'esp32' or 'esp32s3'
+     * @param chip 'esp32', 'esp32s3' or 'esp32c3', a RISC-V
      * @param host { pinChanged(pin, mode), waveChanged(pin, frequency, share), frame(pin, bits), device(index), spi(clock, data, answer, low, sent, received, wave), uart(pins, wave), wire(data, clock, step), radio(packet), log(text) }
      * @param places The pins [data, clock] of every device on the two-wire buses.
      * @param options networks: the access points on the air, [name, password]; own: the access point of the firmware that a guest joins.
      */
     constructor(chip, host, places, { flash = 4, psram = 0, networks = [], own = null } = {}) {
-        this.host = host; this.modes = new Uint8Array(PINS); this.waves = new Array(PINS).fill(null); this.levels = new Int8Array(PINS).fill(-1); this.hasRadio = false; this.fault = null; this.starts = 0;
+        this.host = host; this.isRiscV = this.keepsStack = chip === 'esp32c3'; this.modes = new Uint8Array(PINS); this.waves = new Array(PINS).fill(null); this.levels = new Int8Array(PINS).fill(-1); this.hasRadio = false; this.fault = null; this.starts = 0;
         const wasm = this.#wasm = instantiate(chip, {
             pin: (cycle, pin, state) => { this.#reach(cycle); this.#isLooking = true; if (state === 2) { wasm.exports.studio_stop(); if (!this.#ports[pin]) this.#change(pin, PinMode.input); } else if (!this.waves[pin] && !this.#ports[pin]) this.#change(pin, state ? PinMode.high : PinMode.low); },
+            // The program has chosen what its pins are for.
+            look: () => { this.#isLooking = true; wasm.exports.studio_stop(); },
             frame: (cycle, pin, bits) => { this.#reach(cycle); host.frame(pin, bits); },
             wire_start: (cycle, index, address, isReading) => { const device = host.device(index); if (!device || device.address !== address || !device.isReady) return 0; device.end(); device.begin(isReading !== 0); return 1; },
             wire_write: (index, byte) => host.device(index)?.write(byte) ? 1 : 0,
@@ -70,6 +78,11 @@ export class Esp32 {
     }
 
     #load(kind, data) { if (this.#wasm.give(data, (at, length) => this.#wasm.exports.studio_load(this.#at, kind, at, length))) throw new Error('The emulator does not take the image.'); }
+    /** Gives the chip its whole flash memory and starts it. */
+    begin(image, isDirect = false) { this.#load(5, image); this.#boot(isDirect); }
+    #boot(isDirect) { if (this.#wasm.exports.studio_boot(this.#at, isDirect ? 1 : 0)) throw new Error('The firmware does not start.'); }
+    /** Calls a function of the module that only this chip has. */
+    tell(name, ...values) { this.#wasm.exports[name](this.#at, ...values); }
     #loadAt(offset, data) { this.#wasm.give(data, (at, length) => this.#wasm.exports.studio_load_at(this.#at, offset, at, length)); }
 
     /** @param image The whole flash memory with the table of partitions, or an application alone. */
@@ -84,7 +97,7 @@ export class Esp32 {
             this.#load(1, bootloader); this.#loadAt(TABLE, partitions()); this.#loadAt(APPLICATION, image);
         }
         const labels = labelsOf(image); if (labels) this.hasRadio = !this.#wasm.give(new TextEncoder().encode(labels), (at, length) => this.#wasm.exports.studio_labels(this.#at, at, length));
-        if (this.#wasm.exports.studio_boot(this.#at, isDirect ? 1 : 0)) throw new Error('The firmware does not start.');
+        this.#boot(isDirect);
     }
 
     /** Nanoseconds from the start of the circuit. */
@@ -126,17 +139,23 @@ export class Esp32 {
     /** How much more the stack pointer is at the beginning of the next function that the same caller calls: a function that is called by the current one still has its stack pointer. */
     get startGap() { return 1; }
 
+    /** The number of the stack pointer in the debug data. */
+    get stackNumber() { return 2; }
+    /** Where the stack pointer of the caller is, for a chip whose calls do not move it: `keepsStack`. */
+    topOf(isStart, calls = []) { for (const { registers } of this.callers(isStart, calls)) return registers.register(this.stackNumber); return undefined; }
+
     /** What the debugger reads: a register of the core that has stopped by its number in the debug data, and the memory. The registers of the devices are not read. */
     get registerSize() { return 4; }
-    /** A call moves the window of the registers by 8, and the first instruction of the function finishes that. */
-    get startShift() { return 8; }
+    /** A call on an Xtensa moves the window of the registers by 8, and the first instruction of the function finishes that. */
+    get startShift() { return this.keepsStack ? 0 : 8; }
     register(number) { const value = this.#wasm.exports.studio_register(this.#at, number); return value < 0 ? null : value; }
     peek(address, length) { const { exports, bytes } = this.#wasm, at = exports.studio_alloc(length); try { return exports.studio_peek(this.#at, address, at, length) === length ? bytes(at, length).slice() : null; } finally { exports.studio_free(at, length); } }
     /**
      * Goes from the function where the core stands to its callers, see `Atmega328p.callers`. Every function has a window of the registers, and the top bits of its return address
      * tell how far it is from the window of the caller. When the registers run out, the oldest windows go to the stack, "Xtensa ISA", 4.7.1.
      */
-    *callers(isStart) {
+    *callers(isStart, calls = []) {
+        if (this.isRiscV) { yield* this.#framesOf(isStart, calls); return; }
         const ALL = 128, WINDOW = 192, USED = 193, used = this.register(USED), word = address => { const bytes = address > 0 ? this.peek(address, 4) : null; return bytes && new DataView(bytes.buffer).getUint32(0, true); };
         const read = home => home === undefined ? null : home < 0 ? word(-home) : this.register(home), windowOf = (base, count) => Array.from({ length: count }, (_, i) => ALL + (base * 4 + i) % 64);
         // The handler of the interrupts, xtensa_vectors.S of ESP-IDF, looks as if the function that has been interrupted had called it with `call4`. The registers of that function are
@@ -153,6 +172,29 @@ export class Esp32 {
             }
             const own = isStart ? homes.slice(0, size * 4) : homes; isStart = false; before = isInterrupted ? 0 : size;
             yield { address: ((back & 0x3fffffff) | 0x40000000) - (isInterrupted ? 0 : 1), isInterrupted, registers: { registerSize: 4, register: number => read(own[number]), setRegister: (number, value) => { const home = own[number]; return home !== undefined && (home < 0 ? this.poke(-home, Uint8Array.from({ length: 4 }, (_, i) => value >>> i * 8)) : this.setRegister(home, value)); }, peek: (from, length) => this.peek(from, length) } };
+        }
+    }
+
+    /** The same on a RISC-V: the compiler tells how far the frame of a function is from its stack pointer, and what it keeps there, see `SketchData.Calls`. */
+    *#framesOf(isStart, calls) {
+        const RETURN = 1, STACK = 2, INTERRUPTED = 64, FRAME = 128, pieceAt = piecesOf(calls);
+        let { address, stack } = this.halt, homes = Array.from({ length: 32 }, (_, number) => ({ number }));
+        for (let isLive = false; ;) {
+            // What an interrupt has stopped may be a function that calls nothing and has no frame: the table does not tell about it, and the way back is still in its register.
+            const at = isStart ? undefined : pieceAt(address); if (at === undefined && !isStart && !isLive) return;
+            const known = homes, below = stack, word = place => { const bytes = this.peek(place, 4); return bytes && new DataView(bytes.buffer).getUint32(0, true); }, read = (number, from = known) => number === STACK ? below : from[number].number === undefined ? word(from[number].address) : this.register(from[number].number);
+            const [register, offset, count] = at === undefined ? [STACK, 0, 0] : calls.slice(at + 2, at + 5);
+            let isInterrupted = register === INTERRUPTED, top, back; homes = [...homes];
+            // The handler of the interrupts keeps all the registers and where the program was, portasm.S of ESP-IDF. The frame of a second interrupt is on the same stack, that of the first one is where the task has it.
+            if (isInterrupted) { const frame = word(stack + STACK * 4) === stack + FRAME ? stack : word(word(offset)); if (word(frame + STACK * 4) !== frame + FRAME) return; homes = homes.map((_, number) => ({ address: frame + number * 4 })); top = frame + FRAME; back = word(frame); }
+            else {
+                top = read(register) + offset; if (!(top >= stack)) return;
+                for (let i = 0; i < count; i++) homes[calls[at + 5 + i * 2]] = { address: top + calls[at + 6 + i * 2] };
+                back = read(RETURN, homes); if (!back || top === stack && back - 1 === address) return;
+            }
+            const own = homes, sp = top; isLive = isInterrupted; [address, stack, isStart] = [isInterrupted ? back : back - 1, top, false];
+            const valueOf = number => number === STACK ? sp : number > 31 ? null : own[number].number === undefined ? word(own[number].address) : this.register(number);
+            yield { address, isInterrupted, registers: { registerSize: 4, register: valueOf, setRegister: (number, value) => number !== STACK && number < 32 && (own[number].number === undefined ? this.poke(own[number].address, Uint8Array.from({ length: 4 }, (_, i) => value >>> i * 8)) : this.setRegister(number, value)), peek: (from, length) => this.peek(from, length) } };
         }
     }
 
@@ -191,6 +233,11 @@ export class Esp32 {
     /** The level of the wire at a pin; null means that it hangs in the air, so the pin feels only its own pull. The chip reads the queue itself when it looks at its pins. */
     setLevel(pin, isHigh) { const level = isHigh === null ? 2 : isHigh ? 1 : 0; if (this.levels[pin] !== level) { this.levels[pin] = level; this.#wasm.exports.studio_input(pin, level); } }
 
+    /** The speed of the serial port that listens to a pin; 0 when there is none. */
+    baudOf(pin) { return this.#wasm.exports.studio_baud(this.#at, pin); }
+    /** A byte has come over a wire to a pin. */
+    hear(pin, baud, byte) { this.#wasm.exports.studio_hear(pin, baud, byte); }
+
     setVolts(pin, volts) { this.#volts.set(pin, volts); if (this.#isInside) this.#wasm.exports.studio_stop(); }
 
     /** Starts the chip again: a reset by the button EN. */
@@ -202,7 +249,8 @@ export class Esp32 {
     /** A packet of the Bluetooth controller for the firmware; it may come at any moment. */
     tellRadio(packet) { this.#wasm.give(packet, (at, length) => this.#wasm.exports.studio_radio(at, length)); }
 
-    send(bytes) { this.#sent.push([0, Uint8Array.from(bytes)]); }
+    /** Bytes for the first serial port, or for the USB of the chip itself. */
+    send(bytes, isUsb = false) { this.#sent.push([isUsb ? 1 : 0, Uint8Array.from(bytes)]); }
 
     /** What has been true since the last question: 1 the board is on the network, 2 the guest is on the network of the board. */
     get joined() { return this.#wasm.exports.studio_joined(this.#at); }

@@ -8,7 +8,7 @@ const COMMAND = 1, DATA = 2, EVENT = 4, LOW = 0x3e, OK = 0, UNKNOWN = 0x01, NO_L
 /** A packet has to fit into the buffer that the bridge has in the memory of the chip. */
 const LE_LENGTH = 251, CLASSIC_LENGTH = 480, PACKETS = 8, SECOND = 1280 * MS, LIST = 10;
 /** Classic Bluetooth without voice, without the roles changing places and without sleep; the last bits say that BLE and the simple pairing are there. */
-const FEATURES = { esp32: [0x1f, 0x02, 0x06, 0x7e, 0xd8, 0x1d, 0x5b, 0x83], esp32s3: [0, 0, 0, 0, 0x60, 0, 0, 0x80] };
+const FEATURES = { esp32: [0x1f, 0x02, 0x06, 0x7e, 0xd8, 0x1d, 0x5b, 0x83], esp32s3: [0, 0, 0, 0, 0x60, 0, 0, 0x80], esp32c3: [0, 0, 0, 0, 0x60, 0, 0, 0x80] };
 const COMMANDS = [[0, 0x20], [2, 0xe0], [5, 0xd0], [7, 0xab], [10, 0xf0], [14, 0xf8], [15, 0x22], [18, 8], [22, 4], [25, 0xf7], [26, 0xff], [27, 0xff], [28, 8], [34, 0xf8], [35, 7], [39, 4]];
 
 /** These commands only set something that does not matter here. */
