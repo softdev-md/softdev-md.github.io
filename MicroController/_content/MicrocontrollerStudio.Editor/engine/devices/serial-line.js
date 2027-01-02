@@ -6,15 +6,25 @@ export function watchOver(io, pin, ground, level, callback) {
     io.watch(pin, () => { const next = io.volts(pin) - io.volts(ground) > level; if (next !== isHigh) callback(isHigh = next); });
 }
 
+/**
+ * Reads the bits of a byte from the changes of its wire, each in its middle.
+ * @param edges [moment, isHigh, …] after the falling edge that has begun the byte. @returns The byte; null when it has no stop bit.
+ */
+export function byteOf(edges, start, bit) {
+    let value = 0, at = 0, isHigh = false;
+    for (let i = 0; i < 9; i++) { while (at < edges.length && edges[at] <= start + bit * (i + 1.5)) { isHigh = edges[at + 1]; at += 2; } if (isHigh) value |= 1 << i; }
+    return isHigh ? value & 255 : null;
+}
+
 export class SerialLine {
     #byte = null; #until = 0; #isSending = false;
 
     /**
-     * @param options { listens, speaks, ground, baud, level, output }: the pins, the speed, the voltage between low and high, and the output that sends. The line listens when `onByte` is given.
+     * @param options { listens, speaks, ground, baud, level, output }: the pins, the speed, the voltage between low and high, and the output that sends. The line listens when `onByte` is given; with `isDuplex` also while it speaks, as it has a wire for each way.
      */
-    constructor(io, { listens = null, ground = 'GND', baud = 115200, level = 1.6, output = null }, onByte = null) {
+    constructor(io, { listens = null, ground = 'GND', baud = 115200, level = 1.6, output = null, isDuplex = false }, onByte = null) {
         Object.assign(this, { io, listens, ground, baud, level, output, onByte });
-        if (onByte) watchOver(io, listens, ground, level, isHigh => { if (!isHigh && !this.#byte && !this.#isSending) this.#take(); });
+        if (onByte) watchOver(io, listens, ground, level, isHigh => { if (this.#byte) this.#byte.push(io.now, isHigh); else if (!isHigh && (isDuplex || !this.#isSending)) this.#take(); });
     }
 
     get bit() { return 1e9 / this.baud; }
@@ -22,9 +32,8 @@ export class SerialLine {
     get isSending() { return this.#isSending; }
 
     #take() {
-        const { io, bit } = this, state = this.#byte = { value: 0 }, read = () => io.volts(this.listens) - io.volts(this.ground) > this.level;
-        for (let i = 0; i < 8; i++) io.after(bit * (i + 1.5), () => { if (read()) state.value |= 1 << i; });
-        io.after(bit * 9.5, () => { this.#byte = null; if (read()) this.onByte(state.value); });
+        const { io, bit } = this, start = io.now, edges = this.#byte = [];
+        io.after(bit * 9.5, () => { this.#byte = null; const byte = byteOf(edges, start, bit); if (byte !== null) this.onByte(byte); });
     }
 
     /** Sends bytes one after another. With `isShared` the wire is let go after the last one. */

@@ -37,7 +37,7 @@ export function instantiate(chip, calls) {
         host_jit_release(slot) { exports.__indirect_function_table.set(slot, null); free.push(slot); },
     };
     const text = (at, length) => new TextDecoder().decode(bytes(at, length));
-    ({ exports } = new WebAssembly.Instance(module, { env: compiler, studio: { ...calls, frame: (cycle, pin, at, count) => calls.frame(cycle, pin, bytes(at, count).slice()), spi: (clock, data, answer, low, at, count, place, room, ...wave) => calls.spi(clock, data, answer, low, bytes(at, count), bytes(place, room), ...wave), log: (at, length) => calls.log(text(at, length)), radio: (at, length) => calls.radio(bytes(at, length).slice()) } }));
+    ({ exports } = new WebAssembly.Instance(module, { env: compiler, studio: { ...calls, frame: (cycle, pin, at, count) => calls.frame(cycle, pin, bytes(at, count).slice()), spi: (clock, data, answer, low, at, count, place, room, ...wave) => calls.spi(clock, data, answer, low, bytes(at, count), bytes(place, room), ...wave), can: (cycle, kind, output, input, bit, flags, at) => calls.can(cycle, kind, output, input, bit, flags, bytes(at, 13).slice()), log: (at, length) => calls.log(text(at, length)), radio: (at, length) => calls.radio(bytes(at, length).slice()) } }));
     const give = (data, use) => { const at = exports.studio_alloc(data.length); bytes(at, data.length).set(data); try { return use(at, data.length); } finally { exports.studio_free(at, data.length); } };
     return { kind, rom: files.get(rom), bootloader: files.get(bootloader), exports, bytes, give };
 }

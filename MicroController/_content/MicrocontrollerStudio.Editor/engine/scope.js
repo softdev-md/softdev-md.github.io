@@ -123,6 +123,7 @@ export class Scope {
     /** What stands in a box, from the longest text to the shortest one. */
     #wordsOf({ format, partOf }, { kind, value }) {
         if (kind === 'ack') return ['ACK', 'A']; if (kind === 'nack') return ['NACK', 'N'];
+        if (kind === 'number') return [`ID ${byteText(value, 'hex')}`, byteText(value, 'hex')];
         if (kind === 'address') { const number = `0x${byteText(value >> 1, 'hex')}`, way = value & 1 ? 'R' : 'W', part = partOf?.(value >> 1); return [...part ? [`${part} ${number} ${way}`] : [], `${number} ${way}`, byteText(value >> 1, 'hex')]; }
         return [byteText(value, format)];
     }

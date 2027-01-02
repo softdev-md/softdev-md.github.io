@@ -111,6 +111,17 @@ export class Scene {
         return best;
     }
 
+    /** Whether a pin is a port for a hose. */
+    isOil(pin) { const dot = pin.indexOf('.'), part = this.parts.get(pin.slice(0, dot)), name = pin.slice(dot + 1); return part !== undefined && this.catalog.get(part.type)?.pins.find(pin => pin.name === name)?.isOil === true; }
+
+    /** A hose: black rubber with light on it, a stripe of its colour, and a fitting of steel at each end. */
+    #hose(context, wire, points, mark, flow) {
+        if (points.length < 2) return; const width = 5 + (wire.size ?? 0) * 1.4, line = (color, size) => { context.strokeStyle = color; context.lineWidth = size; context.stroke(); };
+        trace(context, points, 9); context.lineJoin = context.lineCap = 'round'; line(mark ?? colors.hose, width + (mark ? 3 : 1.8)); line('#24262b', width); line('#3d4149', width * .55); line(wire.color, width * .22);
+        if (flow && Math.abs(flow.current) >= .02) { context.save(); context.setLineDash([.01, DOTS]); context.lineDashOffset = -flow.phase; line('#0b0c0e', width * .7 + 1.6); line('#ffcf5a', width * .7); context.restore(); }
+        for (const [[x, y], [nx, ny]] of [[points[0], points[1]], [points.at(-1), points.at(-2)]]) { const long = Math.hypot(nx - x, ny - y) || 1, far = Math.min(8, long), ex = x + (nx - x) / long * far, ey = y + (ny - y) / long * far; context.lineCap = 'butt'; context.beginPath(); context.moveTo(x, y); context.lineTo(ex, ey); line('#565c67', width + 3.4); line('#c9ced6', width + 1.8); line('#eef1f4', width * .4); }
+    }
+
     /** Draws the parts and the wires; the context is already in the units of the canvas. */
     draw(context, { visible, shift, selection = new Set(), hover = null, labels = false, levels = false, currents = false, moved = null } = {}) {
         for (const part of this.circuit.parts) {
@@ -122,6 +133,7 @@ export class Scene {
             context.restore();
         }
         for (const wire of this.circuit.wires) {
+            if (this.isOil(wire.from)) { this.#hose(context, wire, moved?.id === wire.id ? moved.points : this.wayOf(wire, shift), selection.has(wire.id) ? colors.chosenWire : hover === wire.id ? colors.hoverWire : null, currents ? this.flows.get(wire.id) : null); continue; }
             const points = moved?.id === wire.id ? moved.points : this.wayOf(wire, shift), isChosen = selection.has(wire.id), width = widthOf(wire), flow = currents ? this.flows.get(wire.id) : null;
             if (points.length < 2) continue;
             trace(context, points);
@@ -151,9 +163,9 @@ function unmirrored(context, draw) {
 }
 
 /** Makes the path of a wire with round corners. */
-export function trace(context, points) {
+export function trace(context, points, most = 5) {
     context.beginPath(); context.moveTo(...points[0]);
-    for (let i = 1; i < points.length - 1; i++) { const [x, y] = points[i], [ax, ay] = points[i - 1], [bx, by] = points[i + 1], radius = Math.min(5, Math.hypot(x - ax, y - ay) / 2, Math.hypot(bx - x, by - y) / 2); context.arcTo(x, y, bx, by, radius); }
+    for (let i = 1; i < points.length - 1; i++) { const [x, y] = points[i], [ax, ay] = points[i - 1], [bx, by] = points[i + 1], radius = Math.min(most, Math.hypot(x - ax, y - ay) / 2, Math.hypot(bx - x, by - y) / 2); context.arcTo(x, y, bx, by, radius); }
     context.lineTo(...points.at(-1));
 }
 

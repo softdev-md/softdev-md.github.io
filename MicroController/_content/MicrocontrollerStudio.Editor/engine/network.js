@@ -90,7 +90,7 @@ export class Network {
         const join = nets => { const free = nets.filter(isFree); for (const net of free.slice(1)) parent[root(free[0])] = root(net); };
         for (const { a, b } of this.#branches) join([a, b]);
         for (const { a, b, c, d } of this.#links) join([a, b, c, d]);
-        const islands = new Map(), make = () => ({ nets: [], places: new Map(), branches: [], links: [], switches: [], stores: [], waves: [], crossings: [], isDirty: false, isMoving: false, isAwake: false, time: 0, step: FIRST, planned: Infinity, checked: NaN });
+        const islands = new Map(), make = () => ({ nets: [], places: new Map(), branches: [], links: [], switches: [], stores: [], waves: [], crossings: [], isDirty: false, isMoving: false, isAwake: false, time: 0, step: FIRST, planned: Infinity, checked: NaN, pause: 0, wait: 1 });
         const islandOf = net => { const key = root(net); let island = islands.get(key); if (!island) islands.set(key, island = make()); return island; };
         const placeIn = (island, net) => { if (this.#fixed[net]) return -1; if (!island.places.has(net)) { island.places.set(net, island.nets.length); island.nets.push(net); this.#islands[net] = island; } return island.places.get(net); };
         for (const branch of this.#branches) {
@@ -108,7 +108,7 @@ export class Network {
         for (const wave of this.#waves) wave.branch.island.waves.push(wave);
         for (const crossing of this.#crossings) for (const island of new Set(crossing.nets.map(net => this.#islands[net]).filter(Boolean))) island.crossings.push(crossing);
         for (const island of new Set(this.#branches.map(branch => branch.island))) {
-            const n = island.nets.length; island.matrix = new Float64Array(n * n); island.answer = new Float64Array(n);
+            const n = island.nets.length; island.answer = new Float64Array(n); if (island.links.length) island.matrix = new Float64Array(n * n); else island.plan = planOf(island);
             island.isMoving = island.isAwake = island.stores.length + island.waves.length > 0;
         }
         this.#isBuilt = true;
@@ -228,7 +228,8 @@ export class Network {
         island.step = Math.min(LONGEST, Math.max(SHORTEST, h * Math.max(.2, ease))); island.time = time + h;
         for (const branch of branches) { const old = branch.current; branch.current = this.#currentOf(branch); this.#pass(branch, (old + branch.current) / 2, island.time); }
         for (const { out, link } of island.switches) if (link) out.current += this.#through(link);
-        if (!waves.length && worst < .2 && change < .05) this.#rest(island);
+        // An island that could not sleep is not asked at every step: one in which a motor runs never does.
+        if (!waves.length && worst < .2 && change < .05 && --island.pause <= 0) { this.#rest(island); island.pause = island.isAwake ? island.wait = Math.min(16, island.wait * 2) : island.wait = 1; }
         this.#tell(island, before, island.time);
     }
 
@@ -308,16 +309,22 @@ export class Network {
         }
     }
 
-    #eliminate(island) {
-        const { nets, matrix, answer } = island, n = nets.length, { volts } = this;
-        this.#fill(island);
-        for (let k = 0; k < n - 1; k++) for (let i = k + 1; i < n; i++) {
-            const factor = matrix[i * n + k] / matrix[k * n + k];
-            if (factor === 0) continue;
-            for (let j = k + 1; j < n; j++) matrix[i * n + j] -= factor * matrix[k * n + j];
-            answer[i] -= factor * answer[k];
+    /** Without links the matrix is even, and nearly all of it is empty: only the places of the plan are counted. */
+    #eliminate({ nets, branches, answer, plan: { own, shared, places, steps, starts } }) {
+        const { volts } = this, n = nets.length; own.fill(LEAK); shared.fill(0); answer.fill(0);
+        for (let i = 0; i < branches.length; i++) {
+            const branch = branches[i], { ia, ib, isOpen } = branch; if (ia === ib) continue; const conductance = isOpen ? branch.g : OFF, source = isOpen ? branch.g * branch.v - branch.j : 0;
+            if (ia >= 0) { own[ia] += conductance; answer[ia] += source; if (ib < 0) answer[ia] += conductance * volts[branch.b]; }
+            if (ib >= 0) { own[ib] += conductance; answer[ib] -= source; if (ia < 0) answer[ib] += conductance * volts[branch.a]; else if (ia >= 0) shared[places[i]] -= conductance; }
         }
-        this.#back(nets, matrix, answer, volts);
+        for (let at = 0; at < steps.length;) {
+            const k = steps[at++], count = steps[at++], first = at, whole = own[k], value = answer[k]; at += count * 2; let pair = at; at += count * (count - 1) / 2;
+            for (let a = 0; a < count; a++) {
+                const i = steps[first + a * 2], share = shared[steps[first + a * 2 + 1]], factor = share / whole; if (factor === 0) { pair += count - 1 - a; continue; }
+                own[i] -= factor * share; answer[i] -= factor * value; for (let b = a + 1; b < count; b++) shared[steps[pair++]] -= factor * shared[steps[first + b * 2 + 1]];
+            }
+        }
+        for (let s = n - 1; s >= 0; s--) { let at = starts[s]; const k = steps[at++], count = steps[at++]; let sum = answer[k]; for (let a = 0; a < count; a++, at += 2) sum -= shared[steps[at + 1]] * volts[nets[steps[at]]]; volts[nets[k]] = sum / own[k]; }
     }
 
     /** The same with a change of rows: links make the matrix uneven. */
@@ -344,4 +351,19 @@ export class Network {
             volts[nets[i]] = sum / matrix[i * n + i];
         }
     }
+}
+
+/**
+ * The order in which the nets of an island are taken out of its equations: first those with the fewest neighbours, so that few new places of the matrix fill up.
+ * A step is a net, the number of its neighbours, the pairs of a neighbour and the place that they share, and the places of every two neighbours.
+ */
+function planOf({ nets, branches }) {
+    const n = nets.length, near = nets.map(() => new Map()), steps = [], starts = []; let count = 0;
+    const placeOf = (a, b) => { let place = near[a].get(b); if (place === undefined) { place = count++; near[a].set(b, place); near[b].set(a, place); } return place; };
+    const places = Int32Array.from(branches, ({ ia, ib }) => ia >= 0 && ib >= 0 && ia !== ib ? placeOf(ia, ib) : -1), left = new Set(nets.keys());
+    while (left.size) {
+        let next = -1; for (const net of left) if (next < 0 || near[net].size < near[next].size) next = net; left.delete(next); starts.push(steps.length);
+        const around = [...near[next]]; steps.push(next, around.length, ...around.flat()); for (let a = 0; a < around.length; a++) { near[around[a][0]].delete(next); for (let b = a + 1; b < around.length; b++) steps.push(placeOf(around[a][0], around[b][0])); }
+    }
+    return { own: new Float64Array(n), shared: new Float64Array(count + 1), places, steps: Int32Array.from(steps), starts };
 }

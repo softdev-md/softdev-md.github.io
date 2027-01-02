@@ -2,6 +2,7 @@
 import { Esp32, PinMode, PINS } from '../esp32/chip.js';
 import { usesRadio } from '../esp32/labels.js';
 import { Controller } from '../radio/controller.js';
+import { byteOf } from './serial-line.js';
 import { Rp2350, WAITING } from '../rp2350/chip.js';
 import { WireLines, drawSerial, drawSpi } from '../wires.js';
 
@@ -61,13 +62,14 @@ class Esp32Board {
         }
         if (this.program) {
             this.chip = new (chipOf.make ?? Esp32)(this.kind, {
-                pinChanged: (pin, mode) => this.#drive(pin, mode),
+                now: () => io.now, pinChanged: (pin, mode) => this.#drive(pin, mode),
                 waveChanged: (pin, frequency, share) => this.#wave(pin, frequency, share),
                 frame: (pin, bits) => this.#frame(pin, bits),
                 device: index => this.devices[index],
                 spi: (...exchange) => this.#exchangeSpi(...exchange),
                 uart: (pins, wave) => { for (const item of this.pins) if (hasPin(pins, item.pin)) { if (io.isWired(item.name)) this.#speak(item, wave); else drawSerial(io.simulation, io.net(item.name), SUPPLY, wave); } },
                 wire: (data, clock, step) => this.#wireOf(data, clock)?.draw(step),
+                can: (...order) => this.#useCan(...order),
                 radio: packet => { if (packet.length) this.radio?.send(packet); else this.radio?.reset(); },
                 log: text => { this.last = text; },
             }, places, chipOf.make ? chipOf : { ...chipOf, ...this.#air });
@@ -142,6 +144,20 @@ class Esp32Board {
         drawSpi(this.io.simulation, route.nets, SUPPLY, wave, sent, isTogether ? received : [...new Uint8Array(sent.length).fill(0xff), ...received]);
     }
 
+    /** The controller of the CAN asks for something: `pins` are those that it is led to. */
+    #useCan(order, { output, input }, bit, frame, options) {
+        const { io } = this, netsOf = pins => pins.map(({ name }) => io.net(name));
+        if (!this.can) this.can = io.canNode({ bit, nets: null, place() { const { nets } = this; return !nets ? null : nets.through?.isReady ? nets.through.place : nets.own; }, tell: (event, heard) => { this.canThrough?.pass(); this.chip.tellCan(event, heard); } });
+        const { can } = this; can.owner.bit = bit;
+        if (order === 'leave') can.leave(); else if (order === 'abort') can.abort(); else if (order === 'recover') can.recover();
+        else {
+            // The wires of the chip lead to a transceiver; a wire from its output to its input is a bus where it is alone.
+            const sends = netsOf(this.pins.filter(({ pin }) => hasPin(output, pin))), [hears = null] = netsOf(this.byPin.has(input) ? [this.byPin.get(input)] : []), through = this.canThrough = io.simulation.transceivers.find(item => sends.includes(item.sends) && item.hears === hears) ?? null;
+            can.owner.nets = { through, own: !through && sends.includes(hears) ? { key: `loop ${hears}`, high: hears, low: hears, isDirect: true, sends: hears, hears: null } : null };
+            if (order === 'send') can.send(frame, options); else can.join(order === 'listen');
+        }
+    }
+
     /** The lines of a two-wire bus by its pins. */
     #wireOf(data, clock) {
         const key = `${data} ${clock}`; if (!this.byPin.has(data) || !this.byPin.has(clock)) return null;
@@ -153,6 +169,7 @@ class Esp32Board {
 
     #sense(pin, volts) {
         if (!this.#isReady || !this.program) return;
+        this.#hearing.get(pin)?.push(this.io.now, volts > SUPPLY / 2);
         if (this.io.isFloating(`${pin}`)) this.chip.setLevel(pin, null); else if (volts > SUPPLY * 0.75) this.chip.setLevel(pin, true); else if (volts < SUPPLY * 0.25) { const wasHigh = this.chip.levels[pin] === 1; this.chip.setLevel(pin, false); if (wasHigh) this.#hear(pin); }
         if (this.chipOf.analog.includes(pin)) this.chip.setVolts(pin, Math.max(0, volts));
         if (volts > 3.9) this.io.warn('pinVoltage', { pin: `${pin}`, value: Math.round(volts * 10) / 10 });
@@ -165,15 +182,14 @@ class Esp32Board {
         for (let i = 0; i < 9; i++) { const level = i < 8 ? byte >> i & 1 : 1; if (level !== last) put(from + bit * (i + 1), level === 1); last = level; }
     }
 
-    /** A falling edge on the pin of a receiver begins a byte: its bits are read in their middles. */
+    /** A falling edge on the pin of a receiver begins a byte: the changes of the wire are kept, and its bits are read when it has ended. */
     #hear(pin) {
         if (this.#hearing.get(pin)) return;
         const baud = this.chip.baudOf(pin); if (!baud) return;
-        const { io } = this, bit = 1e9 / baud, name = `${pin}`, state = { value: 0 }; this.#hearing.set(pin, state);
-        for (let i = 0; i < 9; i++) io.after(bit * (i + 1.5), () => {
-            if (this.#hearing.get(pin) !== state) return;
-            const isHigh = io.volts(name) > SUPPLY / 2; if (i < 8) { if (isHigh) state.value |= 1 << i; return; }
-            this.#hearing.delete(pin); if (isHigh && this.isRunning) this.chip.hear(pin, baud, state.value);
+        const { io } = this, bit = 1e9 / baud, start = io.now, edges = []; this.#hearing.set(pin, edges);
+        io.after(bit * 9.5, () => {
+            if (this.#hearing.get(pin) !== edges) return;
+            this.#hearing.delete(pin); const byte = byteOf(edges, start, bit); if (byte !== null && this.isRunning) this.chip.hear(pin, baud, byte);
         });
     }
 
@@ -231,7 +247,7 @@ class Esp32Board {
     #hold(isHeld) {
         if (isHeld === this.#isHeld || !this.program) return;
         this.#isHeld = isHeld; this.#isFaultTold = false;
-        if (isHeld) { this.#hearing.clear(); this.chip.reset(); for (const { pin } of this.pins) this.#drive(pin, PinMode.input); } else this.chip.resume(this.io.now);
+        if (isHeld) { this.can?.leave(); this.#hearing.clear(); this.chip.reset(); for (const { pin } of this.pins) this.#drive(pin, PinMode.input); } else this.chip.resume(this.io.now);
     }
 
     input(name, value) {

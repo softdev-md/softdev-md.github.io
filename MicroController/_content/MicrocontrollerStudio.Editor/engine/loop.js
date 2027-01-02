@@ -105,6 +105,8 @@ export class Loop {
     walker({ action, way }) { this.#simulation?.moveWalker(action, way); if (!this.#isPlaying) this.#show(); }
     probe({ pins }) { this.#simulation?.probe(pins); }
     /** The page asks for the files of a memory card. */
+    /** Frames that an adapter has just heard on the bus of a real machine. */
+    hear({ frames }) { for (const { device } of this.#simulation?.items ?? []) device.take?.(frames); }
     files({ part, id }) { this.#post({ type: 'files', id, files: this.#simulation?.files(part) ?? [] }); }
     inspect({ part }) { this.#inspected = part; this.#detailed = 0; if (!this.#isPlaying) this.#show(); }
 

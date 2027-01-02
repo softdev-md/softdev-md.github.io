@@ -14,6 +14,7 @@ MicrocontrollerStudio использует компоненты других а�
 | [picoem](https://github.com/0x4D44/picoem) | ревизия `8e20a82e` | `src/Presentation/MicrocontrollerStudio.Editor/wwwroot/engine/rp2350/rp2350.wasm`, наши правки в `src/Native/rp2350/picoem.patch` | MIT или Apache-2.0, здесь MIT |
 | ПЗУ RP2350 из [pico-bootrom-rp2350](https://github.com/raspberrypi/pico-bootrom-rp2350) | | там же, `rp2350_rom.bin` | BSD-3-Clause, текст в той же папке |
 | [MuJoCo](https://github.com/google-deepmind/mujoco), пакет `@mujoco/mujoco` | 4.2.0 | `src/Presentation/MicrocontrollerStudio.Editor/wwwroot/engine/mujoco` | Apache-2.0, текст в той же папке |
+| Модель Unitree Go2 из [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) | ревизия `6da8b971` | `src/Presentation/MicrocontrollerStudio.Editor/wwwroot/engine/walker/go2`: формы упрощены и механика дополнена скриптом `tools/go2.mjs` | BSD-3-Clause, HangZhou YuShu Technology (Unitree Robotics), текст в той же папке |
 | [Стандартные скетчи Arduino](https://github.com/arduino/arduino-examples) | | `src/Libraries/MicrocontrollerStudio.Circuits/Sketches/sketches.json` | CC0 1.0 |
 | Шрифты Inter, JetBrains Mono | Fontsource 6 | `src/Presentation/MicrocontrollerStudio.Editor/wwwroot/fonts` | SIL OFL 1.1, авторы и текст в той же папке |
 

@@ -1,18 +1,21 @@
 // One run of a circuit: the clock, the electricity, the processors and the devices around them. All time is in nanoseconds.
+import { CanNode, CanWires } from './can.js';
 import { devices } from './devices/index.js';
 import { INSTRUCTION } from './esp32/chip.js';
 import { EventQueue } from './events.js';
 import { World } from './field/world.js';
 import { Internet } from './internet/internet.js';
 import { Network } from './network.js';
+import { Oil } from './oil/oil.js';
 import { Air } from './radio/air.js';
 import { Phone } from './radio/phone.js';
-import { Walker } from './walker/walker.js';
+import { robotOf } from './walker/walker.js';
 
-/** Several processors go forward by turns of this length, so that they can talk to each other. */
-const TURN = 2000;
-/** How strong a hand pushes the walking robot, in newtons. */
-const PUSH = 12;
+/**
+ * Several processors go forward by turns, so that they can talk to each other: short ones when a pin of one is wired to a pin of another, longer ones when they meet only on a bus.
+ * A busy chip may stay behind by APART, so that the small steps of the circuit do not wake it each time, and one whose pins have been quiet by LAG; what comes to it keeps its moment, and only its first own word may be late by so much.
+ */
+const TURN = 2000, APART = 20e3, LAG = 200e3;
 /** How many numbers a trace gathers between two frames: about 15 ms of an SPI at 8 MHz. */
 const TRACE_LIMIT = 300000;
 
@@ -26,14 +29,16 @@ class Record {
 
 /** What a device sees of its circuit. Pins are given by their names. */
 class Terminal {
+    #nets = new Map();
+
     constructor(simulation, part) { this.simulation = simulation; this.part = part; this.properties = part.properties; this.firmware = part.firmware ?? null; this.powers = []; this.branches = []; }
 
     get now() { return this.simulation.now; }
     /** The field, when this part is on the robot. */
     get world() { const { world } = this.simulation; return world?.has(this.part.id) ? world : null; }
-    /** The walking robot, when this part is the sensor in its body. */
+    /** The walking robot, when this part is the sensor in its body or the port of its motors. */
     get walker() { const { walker } = this.simulation; return walker?.has(this.part.id) ? walker : null; }
-    net(pin) { return this.simulation.netOf(this.part.id, pin); }
+    net(pin) { let net = this.#nets.get(pin); if (net === undefined) this.#nets.set(pin, net = this.simulation.netOf(this.part.id, pin)); return net; }
     hasPin(pin) { return this.part.pins.includes(pin); }
     isWired(pin) { return this.simulation.isWired(this.part.id, pin); }
     volts(pin) { return this.simulation.network.read(this.net(pin)); }
@@ -74,7 +79,7 @@ class Terminal {
 
     /** The supply of the device; it works from `least` volts and is broken above `most`. */
     power(vcc, ground, least = 3, most = 6) {
-        const terminal = this, power = { get volts() { return terminal.volts(vcc) - terminal.volts(ground); }, get isOn() { return this.volts >= least; }, most };
+        const { network } = this.simulation, high = this.net(vcc), low = this.net(ground), power = { get volts() { return network.read(high) - network.read(low); }, get isOn() { return this.volts >= least; }, most };
         this.powers.push(power);
         return power;
     }
@@ -94,6 +99,12 @@ class Terminal {
     spiNeighbours(clock, data, answer) { return this.simulation.spiDevices.filter(item => item.clock === clock && !item.device.isChained).map(item => ({ device: item.device, select: item.select, hears: item.data === data, answers: item.answer === answer })); }
     busNeighbours(data, clock) { return this.simulation.busDevices.filter(item => item.data === this.net(data) && item.clock === this.net(clock)).map(item => item.device); }
 
+    /** The hoses of the machine, see `Oil`. */
+    get oil() { return this.simulation.oil; }
+
+    /** A node of the CAN bus, see `CanNode`; the owner has { bit, place(), tell(event, frame) }. */
+    canNode(owner) { owner.part = this.part.id; return new CanNode(this.simulation.can, owner); }
+
     serial(byte) { this.simulation.write(this.part.id, byte); }
     warn(code, values = {}) { this.simulation.warn(code, this.part.id, values); }
     noise() { return this.simulation.noise(); }
@@ -102,13 +113,13 @@ class Terminal {
 export class Simulation {
     #time = 0; #active = null; #queue = new EventQueue(); #nets = new Map(); #wired = new Set(); #told = new Set(); #seed = 12345; #traces = new Map(); #probed = new Map(); #isStarted = false; #frameTime = 0; #sources = []; #passed = new Map();
 
-    #halted = []; halted = null; network = new Network(() => this.now); internet = new Internet(() => this.#time); air = new Air((time, run) => this.plan(this.now + time, run)); phone = new Phone(this.air, () => this.#time); busDevices = []; spiDevices = []; items = []; boards = [];
+    #areApart = null; #halted = []; halted = null; network = new Network(() => this.now); internet = new Internet(() => this.#time); air = new Air((time, run) => this.plan(this.now + time, run)); phone = new Phone(this.air, () => this.#time); can = new CanWires(this); oil = new Oil(this); transceivers = []; busDevices = []; spiDevices = []; items = []; boards = [];
     /** What has come from the serial ports and the warnings since the last frame. */
     serial = new Map(); warnings = []; words = []; #callers = new Map();
 
     /** @param circuit { parts: [{ id, type, properties, pins, firmware }], nets: [['part.pin', …], …], field } The firmware is an array of bytes; the field is what World takes, or null. */
     constructor({ parts, nets, field = null, walker = null }) {
-        this.world = field && new World(field, this); this.walker = walker && new Walker(walker);
+        this.world = field && new World(field, this); this.walker = walker && robotOf(walker, parts);
         const holes = new Set(parts.filter(part => part.type.startsWith('breadboard') || part.type.includes('-shield')).map(part => part.id)), isHole = pin => holes.has(pin.slice(0, pin.indexOf('.')));
         for (const pins of nets) { const net = this.network.addNet(), isWired = pins.length > 1 && (!holes.size || pins.filter(pin => !isHole(pin)).length > 1); for (const pin of pins) { this.#nets.set(pin, net); if (isWired) this.#wired.add(pin); } }
         this.routers = parts.filter(part => part.type === 'wifi-router').map(({ properties }) => ({ name: properties.network?.trim() ?? '', password: properties.password ?? '' })).filter(({ name }) => name);
@@ -124,15 +135,15 @@ export class Simulation {
         this.network.onDue = (at, run) => this.plan(at, run);
         this.network.build().settle(0);
         for (const { device } of this.items) device.start?.();
-        this.world?.start(); if (this.walker) this.#walk();
+        this.oil.start(); this.world?.start(); if (this.walker) this.#walk();
         this.network.settle(0);
         this.#isStarted = true;
     }
 
     /** The mechanics of the walking robot goes beside the circuit by its own steps. */
     #walk() {
-        const { walker } = this, servos = new Map(this.items.filter(({ device }) => device.isHeld !== undefined).map(({ id, device }) => [id, device])), angleOf = id => { const servo = servos.get(id); return servo?.isHeld ? servo.angle : null; };
-        const step = at => { walker.go(angleOf); this.plan(at + walker.step, step); }; this.plan(walker.step, step);
+        const { walker } = this, devices = new Map(this.items.map(({ id, device }) => [id, device])), deviceOf = id => devices.get(id) ?? null, angleOf = id => { const servo = deviceOf(id); return servo?.isHeld ? servo.angle : null; };
+        const step = at => { walker.go(angleOf, deviceOf); this.plan(at + walker.step, step); }; this.plan(walker.step, step);
     }
     dispose() { this.walker?.dispose(); this.walker = null; }
 
@@ -170,6 +181,7 @@ export class Simulation {
         return broken;
     }
 
+    every(time, run) { const step = at => { run(); this.plan(at + time, step); }; this.plan(time, step); }
     plan(at, run) { this.#queue.add(at, run); this.#active?.chip.stopBefore(at); }
 
     /** Whether the circuit has processors that can do less in the same time. */
@@ -180,13 +192,13 @@ export class Simulation {
     /** Goes forward to a moment, or to a place where a board should stop: `halted` is its part then. */
     run(until) {
         // Two boards may stop at the same moment: the second one is told after the first has gone on.
-        const { boards, network } = this; this.halted = this.#halted.shift() ?? null;
+        const { boards, network } = this, areApart = boards.length > 1 && (this.#areApart ??= this.#lookApart()); this.halted = this.#halted.shift() ?? null;
         while (this.#time < until && this.halted === null) {
             let end = Math.min(until, Math.max(this.#time, this.#queue.next));
-            if (boards.length > 1) end = Math.min(end, this.#time + TURN);
+            if (boards.length > 1) end = Math.min(end, this.#time + (!areApart ? TURN : boards.filter(({ chip, isRunning }) => isRunning && chip.liveUntil > this.#time).length > 1 ? APART : LAG));
             let reached = end;
             for (const board of boards) {
-                if (!board.isRunning) continue;
+                if (!board.isRunning || areApart && end < until && end - board.chip.time < (board.chip.liveUntil < this.#time ? LAG : APART)) continue;
                 const { halt } = board.chip; this.#active = board; board.chip.run(end); this.#active = null;
                 if (board.chip.halt && board.chip.halt !== halt) this.#halted.push(board.io.part.id);
                 // The time of the chip is counted in cycles, so it may miss the end by a rounding error.
@@ -199,6 +211,9 @@ export class Simulation {
         }
     }
 
+    /** Whether no wire goes from one processor to another. */
+    #lookApart() { const seen = new Map(); for (const board of this.boards) { if (!board.chip.canLag) return false; for (const pin of board.io.part.pins) if (/^\d+$/.test(pin) && this.isWired(board.io.part.id, pin)) { const net = this.netOf(board.io.part.id, pin); if ((seen.get(net) ?? board) !== board) return false; seen.set(net, board); } } return true; }
+
     /** A hand on a part: a button is pressed, a board is reset. */
     input(id, name, value) { this.#find(id)?.device.input?.(name, value); this.settle(); }
 
@@ -207,7 +222,7 @@ export class Simulation {
     placeRobot(pose) { this.world?.place(pose); this.settle(); }
     placeThing(index, pose) { this.world?.placeThing(index, pose); this.settle(); }
 
-    moveWalker(action, [x, y]) { if (action === 'push') this.walker?.kick(x * PUSH, y * PUSH); else this.walker?.place(); }
+    moveWalker(action, [x, y]) { if (action === 'push') this.walker?.kick(x, y); else this.walker?.place(); }
 
     /** A live property has changed. */
     change(id, name, value) { const item = this.#find(id); if (!item) return; item.part.properties[name] = value; item.device.change?.(name); this.settle(); }
@@ -298,8 +313,9 @@ export class Simulation {
         }
         for (const [pin, net] of this.#nets) volts[pin] = this.network.volts[net];
         for (const [pin, trace] of this.#traces) if (trace.isOn) traces[pin] = trace.take();
+        if (this.oil.isHere) this.oil.show(volts, currents);
         const serial = [...this.serial].map(([id, bytes]) => ({ id, bytes: Uint8Array.from(bytes) })), { warnings } = this;
         this.serial.clear(); this.warnings = [];
-        return { time: this.#time, parts, volts, currents, traces, addresses: this.#addresses, serial, warnings, calls: this.internet.take(), radio: this.phone.view(), field: this.world?.frame() ?? null, walker: this.walker?.frame() ?? null };
+        return { time: this.#time, parts, volts, currents, traces, addresses: this.#addresses, serial, warnings, calls: this.internet.take(), radio: this.phone.view(), field: this.world?.frame() ?? null, walker: this.walker?.frame(parts) ?? null };
     }
 }

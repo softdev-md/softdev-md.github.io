@@ -13,5 +13,5 @@ export function camera(target, yaw, pitch, distance, aspect) {
     const a = yaw * Math.PI / 180, b = pitch * Math.PI / 180, back = [Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b)], right = [-Math.sin(a), Math.cos(a), 0], up = [-Math.cos(a) * Math.sin(b), -Math.sin(a) * Math.sin(b), Math.cos(b)], eye = target.map((value, i) => value + back[i] * distance);
     const dot = axis => -(axis[0] * eye[0] + axis[1] * eye[1] + axis[2] * eye[2]), view = [right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0, dot(right), dot(up), dot(back), 1];
     // A tall narrow panel sees as much from side to side as a wide one sees from top to bottom.
-    const focus = 2.4 * Math.min(1, aspect), near = 2, far = 2000; return { eye, back, matrix: times([focus / aspect, 0, 0, 0, 0, focus, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0], view) };
+    const focus = 2.4 * Math.min(1, aspect), near = 2, far = 6000; return { eye, back, focus, matrix: times([focus / aspect, 0, 0, 0, 0, focus, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0], view) };
 }

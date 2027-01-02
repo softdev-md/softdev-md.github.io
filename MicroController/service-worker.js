@@ -1,4 +1,4 @@
-/* Manifest version: S4PgIb9B */
+/* Manifest version: IsJI76QL */
 // The published application works without a connection: its files are cached when it is installed.
 self.importScripts('./service-worker-assets.js');
 const cacheName = `microcontroller-studio-${self.assetsManifest.version}`;

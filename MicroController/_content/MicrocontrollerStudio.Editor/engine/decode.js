@@ -4,12 +4,14 @@
 const MARKS = 60000, MESSAGES = 400, KEPT = 256;
 /** The usual speeds of a serial port. */
 export const SPEEDS = [300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 31250, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 2000000];
-const LINES = { uart: ['data'], i2c: ['clock', 'data'], spi: ['select', 'clock', 'data', 'answer'] };
+/** The usual speeds of a CAN. */
+const CAN_SPEEDS = [50e3, 100e3, 125e3, 250e3, 500e3, 800e3, 1e6];
+const LINES = { uart: ['data'], can: ['data'], i2c: ['clock', 'data'], spi: ['select', 'clock', 'data', 'answer'] };
 
 /** A byte as the person wants to see it: 'hex', 'number' or 'text'. */
 export const byteText = (value, format) => format === 'number' ? `${value}` : format === 'text' ? value > 32 && value < 127 || value > 160 ? String.fromCharCode(value) : { 10: '\\n', 13: '\\r', 9: '\\t', 32: '␣' }[value] ?? `\\x${byteText(value, 'hex')}` : value.toString(16).toUpperCase().padStart(2, '0');
 
-/** The bus of a project as the engine takes it: { kind: 'uart' | 'i2c' | 'spi', data, clock, answer, select, speed, mode, isLowFirst, format }; the lines are pins or null. */
+/** The bus of a project as the engine takes it: { kind: 'uart' | 'i2c' | 'spi' | 'can', data, clock, answer, select, speed, mode, isLowFirst, format }; the lines are pins or null. */
 export class Decoder {
     #traces; #places; #levels; #reader; #first = 0;
     /** What stands under the signals: rows of { from, to, kind, value }, from the oldest. The kind is 'byte', 'address', 'start', 'stop', 'ack', 'nack' or 'error'. */
@@ -23,10 +25,10 @@ export class Decoder {
     reset() {
         this.#traces = LINES[this.bus.kind].map(line => this.bus[line] ? this.traceOf(this.bus[line]) : undefined); this.#places = this.#traces.map(trace => trace?.start ?? 0); this.#levels = this.#traces.map(() => null);
         this.rows = this.bus.kind === 'spi' ? [[], []] : [[]]; this.messages = [];
-        this.#reader = this.bus.kind === 'uart' ? new Serial(this) : this.bus.kind === 'i2c' ? new TwoWire(this) : new Synchronous(this, this.#traces[0] !== undefined);
+        this.#reader = this.bus.kind === 'uart' ? new Serial(this) : this.bus.kind === 'i2c' ? new TwoWire(this) : this.bus.kind === 'can' ? new Frames(this) : new Synchronous(this, this.#traces[0] !== undefined);
     }
 
-    /** The speed of a serial port in bits per second as it has been found, 0 when it is not known yet. */
+    /** The speed of a serial port or of a CAN in bits per second as it has been found, 0 when it is not known yet. */
     get speed() { return this.#reader.speed ?? 0; }
 
     /** Reads what has come since the last time. */
@@ -83,6 +85,42 @@ class TwoWire {
         // The reader refuses the last byte that it wants; a refused byte of a writer is a trouble.
         else if (this.#message) { gather(this.#message, time, this.#value); if (!isTaken && !this.#message.isRead) this.#message.isRefused = true; }
         if (this.#message) this.#message.to = time;
+    }
+}
+
+/** The CAN: frames with a number, up to eight bytes and an answer of the others. It reads the output of a transceiver or the wire CANL, which are low in a dominant bit. */
+class Frames {
+    #edges = []; #least = Infinity; #bit;
+    constructor(decoder) { this.decoder = decoder; this.isFixed = decoder.bus.speed > 0; this.#bit = this.isFixed ? 1e9 / decoder.bus.speed : 0; }
+    get speed() { return this.#bit ? Math.round(1e9 / this.#bit) : 0; }
+
+    change(line, level, time, levels, isFirst) {
+        if (isFirst) return; let last = this.#edges.at(-1);
+        // After the answer of the others the wire is at rest for eleven bits or more, and there are never so many equal ones inside of a frame.
+        if (last && last[1] && time - last[0] > this.#pause) { this.#read(last[0]); last = null; }
+        if (!last && level) return; if (last) this.#least = Math.min(this.#least, time - last[0]); this.#edges.push([time, level]);
+    }
+    wait(now) { const last = this.#edges.at(-1); if (last && last[1] && now - last[0] > this.#pause * 1.1) this.#read(last[0]); }
+    get #pause() { return (this.isFixed ? this.#bit : this.#edges.length > 2 ? this.#least : 2e4) * 9.5; }
+
+    #read(until) {
+        const edges = this.#edges, { decoder } = this; this.#edges = []; const from = edges[0][0];
+        if (!this.isFixed) { const speed = 1e9 / this.#least, usual = CAN_SPEEDS.reduce((a, b) => Math.abs(b - speed) < Math.abs(a - speed) ? b : a); if (Number.isFinite(speed)) this.#bit = Math.abs(usual / speed - 1) < .08 ? 1e9 / usual : this.#least; } this.#least = Infinity; if (!this.#bit) return;
+        // The bits with their places, without those that were put in after five equal ones.
+        const bits = []; let count = 0, before = -1, isBroken = false;
+        edges.forEach(([time, level], i) => {
+            const end = edges[i + 1]?.[0] ?? until + this.#bit * 11, length = Math.round((end - time) / this.#bit);
+            for (let n = 0; n < length; n++) bits.push({ level: level ? 1 : 0, at: time + n * this.#bit });
+        });
+        let at = 0; const next = () => { const bit = bits[at++]; if (!bit) { isBroken = true; return 0; } count = bit.level === before ? count + 1 : 1; before = bit.level; if (count > 5) isBroken = true; if (count === 5) { const put = bits[at]; if (put && put.level !== before) { at++; before = put.level; count = 1; } } return bit.level; };
+        const take = size => { let value = 0; for (let i = 0; i < size && !isBroken; i++) value = value * 2 + next(); return value; }, place = () => bits[at]?.at ?? until;
+        next(); let address = take(11), isRemote = take(1) === 1; const isLong = take(1) === 1; if (isLong) { address = address * 2 ** 18 + take(18); isRemote = take(1) === 1; take(2); } else take(1);
+        const length = Math.min(8, take(4)), marks = [{ from, to: place(), kind: 'number', value: address }], bytes = [];
+        for (let i = 0; i < length && !isRemote && !isBroken; i++) { const start = place(), value = take(8); if (!isBroken) { bytes.push(value); marks.push({ from: start, to: place(), kind: 'byte', value }); } }
+        const sum = place(); take(15); const end = place() + this.#bit, isTaken = !isBroken && bits[at + 1]?.level === 0;
+        if (isBroken) marks.push({ from: marks.at(-1).to, to: Math.max(until, marks.at(-1).to + this.#bit), kind: 'error', value: 0 }); else marks.push({ from: end, to: end + this.#bit, kind: isTaken ? 'ack' : 'nack', value: 0 });
+        for (const mark of marks) decoder.mark(0, mark.from, mark.to, mark.kind, mark.value);
+        const message = decoder.message(from, 'can', { address, isLong, isRemote, isRefused: !isTaken && !isBroken, isBroken }); for (const byte of bytes) gather(message, sum, byte); message.to = isBroken ? until : end + this.#bit; message.isOver = true;
     }
 }
 

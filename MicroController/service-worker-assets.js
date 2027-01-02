@@ -1,5 +1,5 @@
 self.assetsManifest = {
-  "version": "S4PgIb9B",
+  "version": "IsJI76QL",
   "assets": [
     {
       "hash": "sha256-Y7oJ7/rOncGnhfBrDAPc045cW9bF4cp1INbpZClDsxM=",
@@ -1494,7 +1494,7 @@ self.assetsManifest = {
       "url": "_content/AntDesign/less/upload/style/rtl.less"
     },
     {
-      "hash": "sha256-Y/3xBxwuNaAMwmYDcByLKIDxVPDxxyVq64t4YsrUfoM=",
+      "hash": "sha256-T3rwN/MPJ6Kr0gkPimtAx8+sVvr5eihdDD6lsJl8+nI=",
       "url": "_content/MicrocontrollerStudio.Editor/editor.css"
     },
     {
@@ -1538,7 +1538,11 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/breadboard.js"
     },
     {
-      "hash": "sha256-fOEmy7u5k1nRY1jtH7dkKpAF2uIfJRuUTvcnD3kO4xM=",
+      "hash": "sha256-XipJkNnfUSSKtrvpOMjGuKRMFMcgImvwjGLx+L0DV08=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/can.js"
+    },
+    {
+      "hash": "sha256-0TiD7QUcbb7yWlnnCjFexX9S0Cce7t4wh/4B97gH03E=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/canvas.js"
     },
     {
@@ -1562,7 +1566,7 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/debugger.js"
     },
     {
-      "hash": "sha256-cTnd08MSo+7buSC18ZrMNH0Q/HCfRJqvZkR6j9EGWdg=",
+      "hash": "sha256-LQItHYlhsWLZ6OuJdz7wB5E13ADbLY/9b2B865B5uWE=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/decode.js"
     },
     {
@@ -1574,8 +1578,28 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/board.js"
     },
     {
-      "hash": "sha256-Fd6wrua7aKCMWAuOEdQSdIm+LqVlIRoNGmJMYp5AKgA=",
+      "hash": "sha256-H+0uddmppsbYo27GKrGSnlSeary398HlioFDY08kqDg=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/body.js"
+    },
+    {
+      "hash": "sha256-udc1A5Wyvy4EbmLeV+ZuY39MBcx1PA3b9+SJ5MJzOls=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/brushless.js"
+    },
+    {
+      "hash": "sha256-gj1UFgWGAe+lQ9WZV0muX/DlnBsU4lk2GyahkjlFVY4=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/bus-servo.js"
+    },
+    {
+      "hash": "sha256-zohYxtzbow+3zNUz/W4Y5kmLwqCM8zZ65g6tI0Cy5+c=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/can-bridge.js"
+    },
+    {
+      "hash": "sha256-PoIVVb6tiUjANhpoxM0z/2nP16GzihJ4yEZzJ8pvmz0=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/can.js"
+    },
+    {
+      "hash": "sha256-JKo7I7q3eyoyG/5MQm4keXJdmH/fqhWHu/xGpZ5EZrY=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/chassis.js"
     },
     {
       "hash": "sha256-0TRHdzkFRhZE14H+asTNLepfNHX/RFYouZhGTP17xT4=",
@@ -1590,11 +1614,11 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/displays.js"
     },
     {
-      "hash": "sha256-RtkMmOqe7QWg7/X0mlPMQOPGKPmC2DNHt9qov/TrGBM=",
+      "hash": "sha256-s0Eh+tKejQLa/FE5kZlEggIP61+1YInhh9y/X6XGrVA=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/electric.js"
     },
     {
-      "hash": "sha256-+GoRhbWw7QehIU0wY6r6wz3DiO1zVcJIoBzOYnXVO/s=",
+      "hash": "sha256-Jr93XTq3b1FTOUCsQM6mJd8DfXrTBaz1dtuYhXfBvlg=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/esp32-board.js"
     },
     {
@@ -1602,7 +1626,7 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/fat.js"
     },
     {
-      "hash": "sha256-18557hI65NMBkD1ma0aL0zWbNmTj4dryNeo0MIRvU58=",
+      "hash": "sha256-fmeX53yvNxIdJn/1JaigMH1dhMvGvrVzDG02rCb9NCM=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/felt.js"
     },
     {
@@ -1610,11 +1634,19 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/files.js"
     },
     {
-      "hash": "sha256-6IF4vccom2P9dnUjVfnTKK7/ZpN7/qUw9LtBtqmRozg=",
+      "hash": "sha256-rMQa0v2osQ6pOkN66W6EmJBFI8poh/o16VAX95wGC10=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/go2-port.js"
+    },
+    {
+      "hash": "sha256-MEfEU6x9iWb5ueTofmLpl1EzqoU5i6OcQF+MYJvJcLg=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/hydraulics.js"
+    },
+    {
+      "hash": "sha256-kRz7vx/afL7bjVH7h8b32g7V+yds1Hj8GmXpYo69654=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/index.js"
     },
     {
-      "hash": "sha256-mR9uNzUUMYSgqvq3xyPUyQv0KPOBP33P8TlOpWk9oGY=",
+      "hash": "sha256-Wh36BYLKRW4UcTryKJO85ekMIe2LzoSlP0rYwRg8ehQ=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/inertial.js"
     },
     {
@@ -1634,12 +1666,28 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/logic.js"
     },
     {
-      "hash": "sha256-LJhd03ipGRZ+98dujOAYThEFbRa1G3bUmCMR4CVxbbU=",
+      "hash": "sha256-9RZYZlaGYorRh2+Gpzsk1Y/5woU+HRB99dweoxgEGrA=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/mcp2515.js"
+    },
+    {
+      "hash": "sha256-ETePruPly2rUvueYWUK772g874vdVxz4FFv5YMiPLVU=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/motors.js"
+    },
+    {
+      "hash": "sha256-aWEQwTuDvcsxZQTOMLg6FP0XqpC+ueH1mCwFels1DQk=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/obd.js"
     },
     {
       "hash": "sha256-kWWNrXP5CIzpWX9EWV5iNzUKniw6J+pu4N4v1H+h6Ek=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/onewire.js"
+    },
+    {
+      "hash": "sha256-dCuNkgxF47dwUcRAnMKSxEt08+lr96okAJUEXlnSAqE=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/operator.js"
+    },
+    {
+      "hash": "sha256-KFPajvMWKBWuCUdFaoFybgYDzi+7e+EP087SzZ0rEHA=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/petrol.js"
     },
     {
       "hash": "sha256-1XBDeGVjUQoMnubF9yiwpb1/+8YgYFzCghOLUaX8LiY=",
@@ -1650,11 +1698,11 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/ranging.js"
     },
     {
-      "hash": "sha256-hBiOBrySJDQcLLsqvZXf/MwzoCKOUnz0oR3BsWFAikI=",
+      "hash": "sha256-D0/w9SPDInXqByEaJt6KOQ/Q1vr5IwsRLNnfz8D/0J0=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/sensors.js"
     },
     {
-      "hash": "sha256-C5Ak/7ucqJBBSJCJvfQQQMfWHsUjXQ5Yn8hozdr7Er4=",
+      "hash": "sha256-9XmWhgneMsw2IsBZ5QC6726SBQKFTSLYHHXYA739XIA=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/serial-line.js"
     },
     {
@@ -1666,7 +1714,7 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/servo-driver.js"
     },
     {
-      "hash": "sha256-YCDM1BeXoiahWpBKT3kKJJjauB0V6Un2yeBckXrlFy8=",
+      "hash": "sha256-or50ZPBureb4ksASQejVW9K3CXdLNSp1T9dPKaAx5cc=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/spi.js"
     },
     {
@@ -1674,16 +1722,36 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/devices/steppers.js"
     },
     {
+      "hash": "sha256-9LwVeA1HBaYq908jwnrjaK1wWXCq+05Sk2cN4F2GTsI=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/devices/vehicle.js"
+    },
+    {
       "hash": "sha256-JqL0AHvp9uvvsRW4HS7Pit6l07qgSRX4r6HMmIiqae4=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/boards.js"
     },
     {
-      "hash": "sha256-SDX8L49KFVABRrrWS/yp9umV3WYmFZPM77Tm19ej4Ek=",
+      "hash": "sha256-242TN5Is0RKHq2wYSP28AVWbSfxqdwYu0B3bh+fs89A=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/brushless.js"
+    },
+    {
+      "hash": "sha256-4lhBna24lqDRPBDU0XUVRYi5gaRR//Go/PzGTSuegOs=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/chassis.js"
+    },
+    {
+      "hash": "sha256-DhJbXi0Kwbj0DsOw7MTP+KcLC4E1+YYT9ChUw5Vm9P0=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/controls.js"
     },
     {
-      "hash": "sha256-sdbVSc5jTRScKhG8x4TJArVhWDQqpmtkX/Iidx73HHo=",
+      "hash": "sha256-XNRurU2R0cRuY0XMqswoJSGLEgDENUcCyTyYqlyXpWs=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/electric.js"
+    },
+    {
+      "hash": "sha256-QyIwIqqww8nE8Nm0jJflhrDaK/GFyDMXWBbjVURUpC4=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/go2.js"
+    },
+    {
+      "hash": "sha256-+CPw2gmt7hGERYW5mg+5GrBtBnlQxB1acXtS0QtwVtI=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/hydraulics.js"
     },
     {
       "hash": "sha256-/Nia63H5vgvGZPxfXJTQ3F7sKUexkX5fo6r74JhMd78=",
@@ -1702,11 +1770,15 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/servo-driver.js"
     },
     {
+      "hash": "sha256-uIIPWskslIy+Vt4icakecVuZdqoricPEtcf8BxzCtIk=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/drawings/vehicle.js"
+    },
+    {
       "hash": "sha256-FzzyhlTB6lAKNXT3HHzVIg4fOVU1v7WVcWSGdcogCxs=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/elements.js"
     },
     {
-      "hash": "sha256-ya4ZjWNqSAuoJ8TKbGdVDjTL5pob1mNSoY0AVXf3D64=",
+      "hash": "sha256-RcKvWhuwFTRs5jRiqjnmooCi2lz5QZ7R4ArDTNWj14o=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/engine.js"
     },
     {
@@ -1714,11 +1786,11 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/esp32/NOTICE.txt"
     },
     {
-      "hash": "sha256-660Ov4PhGL2Om/QLiaQrjpXMDF/Z78qVD3S4LwZh51A=",
+      "hash": "sha256-DlA7c8vgRovIHAJEo/l5i8E7urL3AyH7R4XIJoBBDZM=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/esp32/chip.js"
     },
     {
-      "hash": "sha256-fYRIxoTBfMV0zyNYBTEN/sAIm13mZsky8Y975A4V4UA=",
+      "hash": "sha256-fNRMhgk0ldaq/q9OqXLbyWvi4LFa0LrypvMptbxwx8M=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/esp32/esp32.wasm"
     },
     {
@@ -1750,7 +1822,7 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/esp32/labels.js"
     },
     {
-      "hash": "sha256-Grs61EV9cWoAZ1e192JIUMstCS0HBS6CS1Qn4K/kd6I=",
+      "hash": "sha256-iSxhr9rTWB31O4SQHRArPGA5JIlp40/zuPVZxiAKOP8=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/esp32/module.js"
     },
     {
@@ -1806,11 +1878,11 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/link.js"
     },
     {
-      "hash": "sha256-wREu0lQvWMHRcH0RsAelTvkpd7w3KcfduNhjI0cBL/0=",
+      "hash": "sha256-irc47M8NxXiwILBlQrFJ4OYy5cgWLtdM/F7Znk1gZwQ=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/loop.js"
     },
     {
-      "hash": "sha256-x/i0ekolg2j9DmlJTvcKF5c06fjLqCWT1nyFdurkTBQ=",
+      "hash": "sha256-9llNM0sjMvn0VnPp5wdzn48sW77WgdlQY3z2bK+YozY=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/messages.js"
     },
     {
@@ -1826,11 +1898,15 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/mujoco/mujoco.wasm"
     },
     {
-      "hash": "sha256-tBBnBvtLxFK9aeUgcd0kZkRCmsLp5VLg7XjZO14Mvas=",
+      "hash": "sha256-cEMRGNPUxiqps6amV9/It5VWiQnH6dgJcPQfQ1SEXOM=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/network.js"
     },
     {
-      "hash": "sha256-AJIjvpRNbz08+FmMV5I9rb+DraRveS5TyKwMuroAEHc=",
+      "hash": "sha256-CFRBI/lOxiulM5echXC22NVKe5Pge7ULrtVbgXXWqeo=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/oil/oil.js"
+    },
+    {
+      "hash": "sha256-WDq/5dacKHbwvJL9xwKNEtETZgNsVNnzG2X7ZX+SEsU=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/parts.js"
     },
     {
@@ -1862,7 +1938,27 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/radio/serial.js"
     },
     {
-      "hash": "sha256-bYx87XU1odz4LbB7tHsFcxo9OxIp7fxlmCo/yAQCGdw=",
+      "hash": "sha256-DDnQIvLn20ddoDHnIUaKtD4z5wBHTBAM3zT7J7JNThg=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/real-can/bus.js"
+    },
+    {
+      "hash": "sha256-xXHzHLccb7SXTt/sXuOhFtprY7aGCD3vt16IriPHEUQ=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/real-can/clock.js"
+    },
+    {
+      "hash": "sha256-HeCoRjqQzWE6a9+9ihQQaMsp30SpHwvJoH8DxpxMJ1w=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/real-can/gs-usb.js"
+    },
+    {
+      "hash": "sha256-rNwIJmQBppYi9/I2aadOt+uZi5pEHjljf9qW0jF0bRI=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/real-can/log.js"
+    },
+    {
+      "hash": "sha256-DvngPwkP3mf8nQluZqZDThw49UNgfzmQAfo5XqQW0lo=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/real-can/slcan.js"
+    },
+    {
+      "hash": "sha256-LJ0Mhea2GWyRL6csafEV3FHDVYoDl64kNNaBHCd/seE=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/report.js"
     },
     {
@@ -1890,11 +1986,11 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/runner.js"
     },
     {
-      "hash": "sha256-d+xrs5Kxc/7co2um+BC+7CLkSinRh2tPu43rkemMyoA=",
+      "hash": "sha256-UXyU2xVGEpgmrOoEaoYHsLkwjplkiX4hEN1pwB2ejHU=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/scene.js"
     },
     {
-      "hash": "sha256-9w/tjTyADadCHPXUzIFI3K233PEW6DPsm+wuUzf+/SQ=",
+      "hash": "sha256-U2a0CqjEd6mnc9cmuRdXVt/zN8+wl1EisySMekaQ6OA=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/scope.js"
     },
     {
@@ -1902,7 +1998,7 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/serial.js"
     },
     {
-      "hash": "sha256-T8C4RPU2RXmqjHylq5ETJIdR8nvh0mKaWdLWXwEHQ4M=",
+      "hash": "sha256-c+BpdmILC1mqgieSK8FiOjtEGnTCDoS/2mJ14zRwaoM=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/simulation.js"
     },
     {
@@ -1918,7 +2014,7 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/svg.js"
     },
     {
-      "hash": "sha256-sOVsGmvM7mbGYAaAwLkwPQopgZiWF/lf9mjlptV0chI=",
+      "hash": "sha256-SQk7YAwoob3opQF1NLJdg+GNvQnIWv9i23InBPp0i2U=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/theme.js"
     },
     {
@@ -1954,11 +2050,103 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/variables.js"
     },
     {
+      "hash": "sha256-18euYACPw7/Z3YJn/MmiBinBzXVUDhvIXbQkrarKofk=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/block.js"
+    },
+    {
+      "hash": "sha256-gO/C++4JwtSitk+M/2tjqQ6u2+RfzwrELvsC8/m2WvE=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/dbc.js"
+    },
+    {
+      "hash": "sha256-ocAHwbaQxmfKmqLHX9O2OiMwqkV1WXbBIH0sU35ezDk=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/diesel.js"
+    },
+    {
+      "hash": "sha256-+VEXve6OsReknLjpLtMggJcYFO63H9enAQOIySu/s8Q=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/j1939.js"
+    },
+    {
+      "hash": "sha256-Sya0wkWQVzqRGapTXmylYr/Jrez5gMTRLMhfxTgWX6I=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/meaning.js"
+    },
+    {
+      "hash": "sha256-TV62ZIU0xB5wvgivv7pLo6lnvXqVm4siOBsIVySYfnY=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/obd.js"
+    },
+    {
+      "hash": "sha256-b1QA0FzJzN+YJI1Xj5iuK08FaNZV3Ev0hPN+TKfvQr4=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/petrol.js"
+    },
+    {
+      "hash": "sha256-whqFk8dozXEtWsfw1keoyYWYuID2JH4ODsLBNrW2h7g=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/signal.js"
+    },
+    {
+      "hash": "sha256-WKXhbVx+BH+rI5BBaq2ROanlprtkRFLfIqo96W7wPRw=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/traffic.js"
+    },
+    {
+      "hash": "sha256-XGC+tpXnb7Tav5ndOEO7UjFc7nLzzspdiX6MCwB3SDY=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/vw.js"
+    },
+    {
+      "hash": "sha256-xu0fCRhszQeHl6X0KrC7CmkEwtvPOwvZu7Ig/Duufzw=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/vehicle/words.js"
+    },
+    {
+      "hash": "sha256-hgUj8XgsqF79dsjePJCWX8EMW9DQpjYwGmdzJ0Es9YE=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/body.js"
+    },
+    {
+      "hash": "sha256-jO8b46wBqDh0B7CqOP+WeyEgMZtsS6Rh4AxF+h+C8jE=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/built/belt.js"
+    },
+    {
+      "hash": "sha256-lDP2Z3MuWCn+efyiS5pHrffOjjOUOlYiSY/EnwjAH5o=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/built/links.js"
+    },
+    {
+      "hash": "sha256-tJtQVy0KPm83DlXjxDCZhS6m07l5pao+fbWYWVVms3A=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/built/mechanics.js"
+    },
+    {
+      "hash": "sha256-UfiLbnvrBtO5TX4d869UgfNnaY4C5WcouJkiAeUMt7I=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/built/robot.js"
+    },
+    {
+      "hash": "sha256-1DawV858d7MUmo+INIKJEp/VvQIIecEPge2p4ndEJlM=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/built/shape.js"
+    },
+    {
+      "hash": "sha256-qsd0ZuSAUoV709E4cTgwxBor4LUsxrIZFW46mEUe760=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/go2/LICENSE.txt"
+    },
+    {
+      "hash": "sha256-u7sV3hpenhuXrvsH8Lr2SwXvW8HrRkLkvxcoK4RT8bA=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/go2/look.js"
+    },
+    {
+      "hash": "sha256-PaRBIP2yvyw6UdGvAiOEEckkDSK+qzriS2xKTNScdhI=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/go2/mechanics.js"
+    },
+    {
+      "hash": "sha256-ELuDGxzuetVeWYkD9UNt8aK9iJqPaIn8DelDdk6vYiE=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/go2/robot.js"
+    },
+    {
+      "hash": "sha256-bTZu6cwpZ0fs7m42KazE6FepbHcXKuB+6QcBcusr8dA=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/go2/shape.bin"
+    },
+    {
+      "hash": "sha256-etDN8L9OYIuMiru1AdTFi1aATorX/QOnaBwv9KHFSuc=",
+      "url": "_content/MicrocontrollerStudio.Editor/engine/walker/go2/shape.js"
+    },
+    {
       "hash": "sha256-Rv5szWcTqqo1Sdr4phG2jqXPMWblPK0dj2Xw6hrmI08=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/walker/leg.js"
     },
     {
-      "hash": "sha256-rmoT6xczlSX2QXa/pEw2YRdrMI8nbffObJwK4z86mkY=",
+      "hash": "sha256-KTheGPGR+gYEdclA7l+okUBTtBSXoeujlms7PbFWzYU=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/walker/model.js"
     },
     {
@@ -1966,15 +2154,15 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/walker/shapes.js"
     },
     {
-      "hash": "sha256-ku74rXNE1OXIDQEOdDxfBOofSu/a7YnjYluaS8vfHy0=",
+      "hash": "sha256-Ng8qaTam3II7Dziuis/1F6BevSKxZa9QsrdvEm+xcpk=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/walker/space.js"
     },
     {
-      "hash": "sha256-bEmTz38oW37AHyEQu8EkZtR1D3b8hqoXH2uM9cOF6+E=",
+      "hash": "sha256-PRiIsQHFfzw57t/oLzkLxMCvkUigi41j3semL2wOzrk=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/walker/view.js"
     },
     {
-      "hash": "sha256-vtW7yw+e2+YNVWkUlS6/DPYTNNHQ2ssddN74kMLTj2M=",
+      "hash": "sha256-/n5NqDJ+bG+jK3V+LlLBQyXbWZgQwLZz5dg2iXu8d8o=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/walker/walker.js"
     },
     {
@@ -1990,7 +2178,7 @@ self.assetsManifest = {
       "url": "_content/MicrocontrollerStudio.Editor/engine/web/page.js"
     },
     {
-      "hash": "sha256-zfCRewyd0XmKI2FrcnIaHZOut9UW7y22HNWXA4j3HKU=",
+      "hash": "sha256-+YTwWvUMqC2AubHpYTSF2Y8inX7kks/u3gVq+/UmNpI=",
       "url": "_content/MicrocontrollerStudio.Editor/engine/wires.js"
     },
     {
@@ -2050,24 +2238,24 @@ self.assetsManifest = {
       "url": "_framework/AntDesign.183z1wlrum.wasm"
     },
     {
-      "hash": "sha256-cDKs6V3ylxdjW6YfSdxQt6K6hie+GCb6IGaaT5iAix0=",
-      "url": "_framework/MicrocontrollerStudio.Assistant.8acpwi8wmk.wasm"
+      "hash": "sha256-sRR+6TIbXbkI6c1kXPpEYrCKFTUt81e//9eXKU7cTms=",
+      "url": "_framework/MicrocontrollerStudio.Assistant.dh4kxk7n8d.wasm"
     },
     {
-      "hash": "sha256-GjntnQH0vAkIz/gGfR1D5Khp3LfsolNHT2pVBWUBLh4=",
-      "url": "_framework/MicrocontrollerStudio.Circuits.u78q9hoih1.wasm"
+      "hash": "sha256-LOE01+kWVqHOXnHdzk0uDgoMtKb/AhGJ3EeW6DcHKHw=",
+      "url": "_framework/MicrocontrollerStudio.Circuits.8ndv0q202s.wasm"
     },
     {
-      "hash": "sha256-C59hipDGFSXRWJ5woXpRKv4ZVHSDRukh6gENeLK9Mpk=",
-      "url": "_framework/MicrocontrollerStudio.Editor.1pnonr967f.wasm"
+      "hash": "sha256-Fxl6tIPt6FNj7NXkm/S5lsW9PikhWzVtWEtv6zL+BI8=",
+      "url": "_framework/MicrocontrollerStudio.Editor.7gdkklxujb.wasm"
     },
     {
-      "hash": "sha256-bS8IEkVpxGRKc4qWwAlEkiNo+N4AJ8kUAhLZwCy4mno=",
-      "url": "_framework/MicrocontrollerStudio.Framework.laf4p0pj9t.wasm"
+      "hash": "sha256-jqdDSbb49Sf9sRS2Kc8qB23hllAQ1zXzJA+edTjYS0M=",
+      "url": "_framework/MicrocontrollerStudio.Framework.ycuvxfh9kl.wasm"
     },
     {
-      "hash": "sha256-hn5L9Tdlia/YhHK1+zI6hWoHwG69LOAEa8DUQJAKq+U=",
-      "url": "_framework/MicrocontrollerStudio.Web.6xla4oxog0.wasm"
+      "hash": "sha256-T0DjoY+gBnOGEGDOB3r617UnjmBmmSRXANyVJXQsMuA=",
+      "url": "_framework/MicrocontrollerStudio.Web.dh0hz88kpj.wasm"
     },
     {
       "hash": "sha256-ek9WW2A7obwBYqbWLsQjhk1jxasOV6Xwy3N8RfeSy2I=",
@@ -2878,8 +3066,8 @@ self.assetsManifest = {
       "url": "_framework/blazor.webassembly.js"
     },
     {
-      "hash": "sha256-ERfpxV0pkGZgqCaR0PKWsGlxIPlXKKStdEk2HmpWIvw=",
-      "url": "_framework/dotnet.dlhgmdzk3s.js"
+      "hash": "sha256-5huBz04Dw23Ed+E6fml6sDdtm0pqPhUHBCzJA+1jD60=",
+      "url": "_framework/dotnet.6x7w83gcv4.js"
     },
     {
       "hash": "sha256-zGXiJ+npZsYxD0d1nYlvAtdFWhib8BblrcthbR6YiSk=",
@@ -2922,7 +3110,7 @@ self.assetsManifest = {
       "url": "icon.svg"
     },
     {
-      "hash": "sha256-GTeRzl0cWaJWRG5Cl6E2LWBaGFY4WNS0jlLFoQhvUlg=",
+      "hash": "sha256-u9ZWuxmjFpQach3R3FSO/uQeq+TegrlKPCIEhnJE9mM=",
       "url": "index.html"
     },
     {

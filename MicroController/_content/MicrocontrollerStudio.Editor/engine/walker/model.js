@@ -3,16 +3,17 @@ import { JOINTS, LEGS, footOf } from './leg.js';
 
 /** A small robot on servos of the MG996R size. Centimetres and grams; the force of a servo is in newton metres, its speed in degrees a second, both at 4.8 V. */
 export const SMALL = {
+    kind: 'small', stance: JOINTS.map(({ middle }) => middle), kick: 12,
     body: { length: 20, width: 9, height: 5, mass: 640 }, leg: { hip: 4, thigh: 10, calf: 10, foot: 1 }, masses: { hip: 65, thigh: 80, calf: 20 },
     servo: { force: .92, speed: 350, stiffness: 20, damping: .5 },
 };
 
 /** The angles of the joints in which the robot stands. */
-export const STANCE = JOINTS.map(({ middle }) => middle);
+export const STANCE = SMALL.stance;
 
 export const massOf = ({ body, masses }) => body.mass + LEGS.length * (masses.hip + masses.thigh + masses.calf);
 /** How high the middle of the body is when the robot stands. */
-export const heightOf = ({ leg }, angles = STANCE) => leg.foot - footOf(leg, 1, angles)[2];
+export const heightOf = ({ leg, stance }, angles = stance) => leg.foot - footOf(leg, 1, angles)[2];
 
 /** What the servos of the thigh and the knee have to hold, in newton metres, when `count` feet carry the robot. */
 export function holdingOf(robot, count, [, thigh, knee] = STANCE) {

@@ -3,13 +3,20 @@ import { Canvas } from './canvas.js';
 import { BlocksView } from './blocks/view.js';
 import { CodeView } from './code.js';
 import { RealBoard } from './usb/board.js';
+import { RealBus } from './real-can/bus.js';
 import { checkStop } from './debugger.js';
 import { Decoder } from './decode.js';
 import { FieldView } from './field/view.js';
+import { builtOf } from './walker/built/shape.js';
+import { GO2 } from './walker/go2/look.js';
+import { SMALL } from './walker/model.js';
 import { WalkerView } from './walker/view.js';
 import { MessageList } from './messages.js';
+import { readDbc } from './vehicle/dbc.js';
+import { Traffic, textOf } from './vehicle/traffic.js';
+import { useWords } from './vehicle/words.js';
 import { keyOf } from './parts.js';
-import { messagesOf, shorten, signalOf } from './report.js';
+import { messagesOf, shorten, signalOf, tableOf } from './report.js';
 import { LONGEST, copyText, linkOf, projectOf } from './link.js';
 import { exportPicture } from './picture.js';
 import { Runner } from './runner.js';
@@ -32,8 +39,8 @@ const EDITABLE = 'input, textarea, select, [contenteditable="true"]', PROGRAMS =
 const bytesOf = text => /^0x([\da-f]{2}[ ,]*)+$/i.test(text) ? Uint8Array.from(text.slice(2).match(/[\da-f]{2}/gi), item => parseInt(item, 16)) : new TextEncoder().encode(text);
 
 class Engine {
-    #dotnet; #catalog; #scene; #runner; #sound = new Sound(); #canvas = null; #scope = null; #serial = null; #code = null; #blocks = null; #usb = null; #codeSize = 0; #web = null; #webBoard = null; #webHome = null; #lines = new Map(); #line = 0; #calls = []; #isNewRun = false; #phone = null; #phoned = 0; #logs = new Map(); #traces = new Map(); #buses = new Map(); #addresses = {}; #messages = null; #shownBus = null; #seen = 0; #firmware = new Map(); #abort = new AbortController(); #loop = 0;
-    #state = 'stopped'; #speed = 1; #time = 0; #pace = 0; #shape = ''; #board = null; #isPlot = false; #inspected = null; #watched = null; #keys = new Set(); #held = new Map(); #dragged = null; #told = 0; #options = {}; #field = null; #walker = null; #walking = null; #fieldTool = 'select'; #robot = null; #trail = []; #selection = []; #epoch = 0; #loaded = 0; #stops = {}; #asked = 0; #answers = new Map(); #goal = null;
+    #dotnet; #catalog; #scene; #runner; #sound = new Sound(); #canvas = null; #scope = null; #serial = null; #code = null; #blocks = null; #usb = null; #machine = null; #machineList = null; #codeSize = 0; #web = null; #webBoard = null; #webHome = null; #lines = new Map(); #line = 0; #calls = []; #isNewRun = false; #phone = null; #phoned = 0; #logs = new Map(); #traces = new Map(); #buses = new Map(); #traffic = new Map(); #descriptions = new Map(); #addresses = {}; #messages = null; #shownBus = null; #seen = 0; #firmware = new Map(); #abort = new AbortController(); #loop = 0;
+    #state = 'stopped'; #speed = 1; #time = 0; #pace = 0; #shape = ''; #board = null; #isPlot = false; #inspected = null; #watched = null; #keys = new Set(); #held = new Map(); #dragged = null; #told = 0; #options = {}; #field = null; #walker = null; #walking = null; #built = null; #link = null; #fieldTool = 'select'; #robot = null; #trail = []; #selection = []; #epoch = 0; #loaded = 0; #stops = {}; #asked = 0; #answers = new Map(); #goal = null;
 
     constructor(dotnet, catalog) {
         this.#dotnet = dotnet; this.#catalog = new Map(catalog.map(item => [item.type, item])); this.#scene = new Scene(this.#catalog); this.#runner = new Runner(message => this.#receive(message));
@@ -53,7 +60,7 @@ class Engine {
         showPictures(this.#catalog); this.#loop = requestAnimationFrame(() => this.#tick());
     }
 
-    dispose() { this.#abort.abort(); cancelAnimationFrame(this.#loop); this.#runner.dispose(); this.#sound.dispose(); this.#canvas?.dispose(); this.#scope?.dispose(); this.#serial?.dispose(); this.#field?.dispose(); this.#walker?.dispose(); this.#code?.dispose(); this.#blocks?.dispose(); this.#usb?.dispose(); this.#web?.dispose(); this.#dotnet = null; }
+    dispose() { this.#abort.abort(); cancelAnimationFrame(this.#loop); this.#runner.dispose(); this.#sound.dispose(); this.#canvas?.dispose(); this.#scope?.dispose(); this.#serial?.dispose(); this.#machine?.dispose(); this.#machineList?.dispose(); this.#field?.dispose(); this.#walker?.dispose(); this.#code?.dispose(); this.#blocks?.dispose(); this.#usb?.dispose(); this.#web?.dispose(); this.#dotnet = null; }
 
     #send(name, ...values) { return this.#dotnet?.invokeMethodAsync(name, ...values).catch(error => console.error(`${name}:`, error)); }
 
@@ -63,10 +70,10 @@ class Engine {
     setCircuit(json) {
         const circuit = JSON.parse(json), before = this.#scene.parts, field = JSON.stringify(this.#scene.circuit.field), isOther = circuit.id !== this.#scene.circuit.id;
         this.#scene.use(circuit);
-        if (isOther) { this.stop(); this.#firmware.clear(); this.#stops = {}; this.#logs.clear(); this.#traces.clear(); this.#buses.clear(); this.#showSerial(); if (this.#canvas) this.#canvas.isFit = true; }
+        if (isOther) { this.stop(); this.#firmware.clear(); this.#stops = {}; this.#logs.clear(); this.#traces.clear(); this.#buses.clear(); this.#traffic.clear(); this.#descriptions.clear(); this.#showSerial(); if (this.#canvas) this.#canvas.isFit = true; }
         this.#readBuses(circuit.buses);
         this.#canvas?.refresh(); if (this.#scope) this.#scope.isDirty = true;
-        if (this.#field && isOther) this.#field.isFit = true; this.#field?.refresh();
+        if (this.#field && isOther) this.#field.isFit = true; this.#field?.refresh(); if (this.#walker) this.#walker.isDirty = true;
         if (this.#state === 'stopped') return;
         // A new structure needs a new simulation; a slider of a sensor only tells its value.
         if (this.#structure() !== this.#shape) this.#runAgain();
@@ -88,21 +95,31 @@ class Engine {
 
     #structure() {
         const { parts, nets, field, walker } = this.#scene.circuit;
-        return JSON.stringify([Boolean(field), walker, parts.map(({ id, type, properties }) => [id, type, this.#firmware.get(id)?.version ?? 0, (this.#catalog.get(type).properties ?? []).filter(item => !item.isLive && !['color', 'key', 'horn', 'background'].includes(item.name)).map(item => properties[item.name])]), nets]);
+        // The names and the colours of the links change nothing in the mechanics.
+        return JSON.stringify([Boolean(field), walker?.links?.length ? walker.links.map(link => ({ ...link, name: '', color: '' })) : walker, parts.map(({ id, type, properties }) => [id, type, this.#firmware.get(id)?.version ?? 0, (this.#catalog.get(type).properties ?? []).filter(item => !item.isLive && !['color', 'key', 'horn', 'background'].includes(item.name)).map(item => properties[item.name])]), nets]);
     }
 
     #probe(probes) { for (const pin of this.#traces.keys()) if (!probes.includes(pin)) this.#traces.delete(pin); for (const pin of probes) if (!this.#traces.has(pin)) this.#traces.set(pin, new Trace()); this.#runner.send('probe', { pins: probes }); }
 
     /** Keeps a decoder for every bus. Another wire or another setting reads the recorded signals again; how the bytes are shown changes nothing in them. */
     #readBuses(buses) {
-        const keyOf = ({ format, ...bus }) => JSON.stringify(bus);
-        for (const id of [...this.#buses.keys()]) if (!buses.some(bus => bus.id === id)) this.#buses.delete(id);
+        const keyOf = ({ format, language, ...bus }) => JSON.stringify(bus);
+        for (const id of [...this.#buses.keys()]) if (!buses.some(bus => bus.id === id)) { this.#buses.delete(id); this.#traffic.delete(id); }
         for (const bus of buses) {
-            const old = this.#buses.get(bus.id); if (old && keyOf(old.bus) === keyOf(bus)) { old.bus = bus; continue; }
-            const decoder = new Decoder(bus, pin => this.#traces.get(pin)); decoder.advance(this.#seen); this.#buses.set(bus.id, decoder);
+            const old = this.#buses.get(bus.id); if (old && keyOf(old.bus) === keyOf(bus)) { old.bus = bus; this.#traffic.get(bus.id)?.speak(bus.language); continue; }
+            const decoder = new Decoder(bus, pin => this.#traces.get(pin)); decoder.advance(this.#seen); this.#buses.set(bus.id, decoder); this.#traffic.delete(bus.id);
+            if (bus.kind === 'can') { const traffic = new Traffic(decoder); traffic.speak(bus.language); traffic.describe(this.#descriptions.get(bus.id)); this.#traffic.set(bus.id, traffic); }
         }
         this.#messages?.draw(true); if (this.#scope) this.#scope.isDirty = true;
     }
+
+    /** Takes the DBC file of a bus; null takes it away. */
+    setDescription(id, text) { if (text) this.#descriptions.set(id, text); else this.#descriptions.delete(id); this.#traffic.get(id)?.describe(text); this.#messages?.draw(true); }
+    /** Takes the names of what goes over the CAN of a vehicle: { 'Spn.190': 'Обороты двигателя', … }. */
+    setVehicleWords(words) { useWords(words); for (const traffic of this.#traffic.values()) traffic.translate(); this.#machine?.translate(); this.#messages?.draw(true); this.#machineList?.draw(true); }
+    /** The person chooses a DBC file for a bus. */
+    async pickDescription(id) { const [file] = await chooseFiles('.dbc'); if (file) await this.#describe(file, id); }
+    async #describe(file, id) { const text = textOf(await file.arrayBuffer()); let count = 0; try { count = readDbc(text).messages.length; } catch { /* it is another file */ } await (count ? this.#send('DescriptionChosen', id, file.name, text, count) : this.#send('DescriptionRefused', file.name)); }
 
     /** The name of the device with an address on the I²C. */
     #deviceAt(bus, address) { const part = this.#addresses[bus.data]?.[address]; return part === undefined ? undefined : this.#scene.parts.get(part)?.label; }
@@ -112,7 +129,7 @@ class Engine {
         const { probes } = this.#scene.circuit, channels = probes.map(pin => { const dot = pin.indexOf('.'); return { pin, name: `${this.#scene.parts.get(pin.slice(0, dot))?.label ?? ''} ${pin.slice(dot + 1)}`, trace: this.#traces.get(pin) }; });
         for (const { bus, rows, speed } of [...this.#buses.values()].reverse()) {
             const notes = { format: bus.format, partOf: address => this.#deviceAt(bus, address) }, last = channels.findLastIndex(({ pin }) => pin && [bus.data, bus.clock, bus.answer, bus.select].includes(pin));
-            channels.splice(last + 1, 0, ...bus.kind === 'uart' ? [{ ...notes, name: speed ? `UART ${speed}` : 'UART', marks: rows[0] }] : bus.kind === 'i2c' ? [{ ...notes, name: 'I²C', marks: rows[0] }] : [...bus.data ? [{ ...notes, name: 'SPI →', marks: rows[0] }] : [], ...bus.answer ? [{ ...notes, name: 'SPI ←', marks: rows[1] }] : []]);
+            channels.splice(last + 1, 0, ...bus.kind === 'uart' ? [{ ...notes, name: speed ? `UART ${speed}` : 'UART', marks: rows[0] }] : bus.kind === 'i2c' ? [{ ...notes, name: 'I²C', marks: rows[0] }] : bus.kind === 'can' ? [{ ...notes, name: speed ? `CAN ${speed / 1000}k` : 'CAN', marks: rows[0] }] : [...bus.data ? [{ ...notes, name: 'SPI →', marks: rows[0] }] : [], ...bus.answer ? [{ ...notes, name: 'SPI ←', marks: rows[1] }] : []]);
         }
         return channels;
     }
@@ -157,7 +174,7 @@ class Engine {
         for (const [id, state] of Object.entries(frame.parts)) if (state.isSame) state.pixels = this.#scene.states[id]?.pixels ?? null;
         this.#scene.states = frame.parts; this.#scene.volts = frame.volts; this.#scene.useCurrents(frame.currents);
         for (const [pin, points] of Object.entries(frame.traces)) this.#traces.get(pin)?.add(points);
-        this.#addresses = frame.addresses; this.#seen = frame.time; for (const decoder of this.#buses.values()) decoder.advance(frame.time);
+        this.#addresses = frame.addresses; this.#seen = frame.time; for (const decoder of this.#buses.values()) decoder.advance(frame.time); for (const traffic of this.#traffic.values()) traffic.advance();
         for (const { id, bytes } of frame.serial) { let log = this.#logs.get(id); if (!log) this.#logs.set(id, log = new SerialLog()); const text = log.add(bytes); if (id === this.#board) { if (this.#serial && this.#serial.log !== log) this.#showSerial(); else this.#serial?.add(text); } }
         this.#sound.play(frame.parts); if (this.#canvas) this.#canvas.isDirty = true; this.#scope?.advance(frame.time);
         this.#visit(frame.parts[this.#webBoard]); this.#follow(frame.field); if (frame.walker) { this.#walking = frame.walker; if (this.#walker) this.#walker.isDirty = true; }
@@ -187,7 +204,7 @@ class Engine {
         for (const element of document.querySelectorAll('[data-time]')) if (element.textContent !== text) element.textContent = text;
     }
 
-    #tick() { this.#loop = requestAnimationFrame(() => this.#tick()); this.#canvas?.draw(); this.#field?.draw(); this.#walker?.draw(); this.#scope?.draw(); this.#usb?.draw(); if (this.#messages?.element.isConnected === false) { this.#messages.dispose(); this.#messages = null; } this.#messages?.draw(); if (this.#serial?.isDirty) this.#serial.draw(); }
+    #tick() { this.#loop = requestAnimationFrame(() => this.#tick()); this.#canvas?.draw(); this.#field?.draw(); this.#walker?.draw(); this.#scope?.draw(); this.#usb?.draw(); this.#machineList?.draw(); if (this.#messages?.element.isConnected === false) { this.#messages.dispose(); this.#messages = null; } this.#messages?.draw(); if (this.#serial?.isDirty) this.#serial.draw(); }
 
     // ───────── Panels
 
@@ -240,7 +257,14 @@ class Engine {
     /** Puts the robot, or a thing by its number, into another place while the circuit runs. */
     putOnField(pose, thing = null) { if (thing === null) this.#trail = []; this.#runner.send('robot', { pose, thing }); }
     removeFromField() { this.#field?.remove(); }
-    attachWalker(element) { this.#walker?.dispose(); this.#walker = new WalkerView(element, { live: () => this.#walking }); }
+    attachWalker(element) { this.#walker?.dispose(); this.#walker = new WalkerView(element, { live: () => this.#walking, robot: () => this.#robotOf(this.#scene.circuit?.walker), chosen: () => this.#link, choose: id => this.#send('LinkChosen', id) }); }
+    /** The robot of the project for the picture; the one that is put together from links is made again only when they change. */
+    #robotOf(walker) {
+        if (!walker?.links?.length) return walker?.port ? GO2 : SMALL; if (this.#built?.from === walker) return this.#built.robot;
+        const cylinders = new Map(this.#scene.circuit.parts.filter(({ type }) => type === 'cylinder').map(({ id, properties }) => [id, properties])), key = JSON.stringify([walker.links, [...cylinders].map(([id, { bore, rod, stroke, closed }]) => [id, bore, rod, stroke, closed])]); if (this.#built?.key === key) this.#built.from = walker; else this.#built = { from: walker, key, robot: builtOf(walker.links, cylinders) }; return this.#built.robot;
+    }
+    /** Chooses a link of the robot, as the list in the panel does. */
+    chooseLink(id) { this.#link = id; if (this.#walker) this.#walker.isDirty = true; }
     detachWalker() { this.#walker?.dispose(); this.#walker = null; }
     /** The camera comes closer, or goes back to its usual place with 0. */
     zoomWalker(factor) { if (factor) this.#walker?.zoom(factor); else this.#walker?.reset(); }
@@ -256,7 +280,7 @@ class Engine {
     detachScope() { this.#scope?.dispose(); this.#scope = null; }
     /** Lists the messages of a bus in an element of the page. */
     showMessages(element, id, words) {
-        if (this.#messages?.element !== element) { this.#messages?.dispose(); this.#messages = new MessageList(element, { words, decoder: () => this.#buses.get(this.#shownBus), partOf: address => this.#deviceAt(this.#buses.get(this.#shownBus).bus, address), choose: ({ from, to }) => this.#scope?.show(from, to) }); }
+        if (this.#messages?.element !== element) { this.#messages?.dispose(); this.#messages = new MessageList(element, { words, decoder: () => this.#buses.get(this.#shownBus), traffic: () => this.#traffic.get(this.#shownBus), partOf: address => this.#deviceAt(this.#buses.get(this.#shownBus).bus, address), choose: ({ from, to }) => this.#scope?.show(from, to) }); }
         if (this.#shownBus !== id && this.#scope) { this.#scope.chosen = null; this.#scope.isDirty = true; }
         this.#shownBus = id; this.#messages.host.words = words; this.#messages.draw(true);
     }
@@ -276,6 +300,25 @@ class Engine {
     sendUsb(text) { return this.#usb?.send(text) ?? false; }
     /** Writes a program into the real board. @param image The memory as base64. @param processor The processor that it was built for. */
     writeUsb(image, processor) { return this.#usb?.write(image, processor) ?? false; }
+
+    get #realBus() { return this.#machine ??= new RealBus({ changed: state => this.#send('MachineChanged', state), heard: frame => { if (this.#state !== 'stopped' && this.#scene.circuit.parts.some(part => part.type === 'can-bridge')) this.#runner.send('hear', { frames: [frame] }); } }); }
+    /** Lists what the bus of a real machine says in an element of the page. */
+    showMachine(element, words, format) {
+        const bus = this.#realBus; bus.show(format); if (this.#machineList?.element !== element) { this.#machineList?.dispose(); this.#machineList = new MessageList(element, { words, decoder: () => bus.heard, traffic: () => bus.traffic, partOf: () => undefined, choose: () => {} }); this.#send('MachineChanged', bus.state); }
+        this.#machineList.host.words = words; this.#machineList.draw(true);
+    }
+    hideMachine() { this.#machineList?.dispose(); this.#machineList = null; }
+    /** @param way 'serial' or 'usb' @param speed Bits per second, 0 to find it */
+    openMachine(way, speed) { return this.#realBus.connect(way, speed); }
+    closeMachine() { return this.#machine?.disconnect(); }
+    clearMachine() { this.#machine?.clear(); this.#machineList?.draw(true); }
+    speakMachine(language) { this.#realBus.speak(language); this.#machineList?.draw(true); }
+    async pickRecord() { const [file] = await chooseFiles('.log,.txt,.asc,.trc,.csv'); if (file) { await this.#realBus.open(file.name, new Uint8Array(await file.arrayBuffer())); this.#machineList?.draw(true); } }
+    saveRecord(name) { return this.#download(new Blob([this.#machine?.text ?? ''], { type: 'text/plain;charset=utf-8' }), name); }
+    /** The record as base64, for the part that plays it in the circuit. */
+    takeRecord() { return toBase64(new Blob([this.#machine?.text ?? ''])); }
+    async pickMachineDescription() { const [file] = await chooseFiles('.dbc'); if (file) { this.#realBus.describe(file.name, textOf(await file.arrayBuffer())); this.#machineList?.draw(true); } }
+    dropMachineDescription() { this.#machine?.describe(null, null); this.#machineList?.draw(true); }
 
     attachSerial(output, plot) { this.#serial?.dispose(); this.#serial = new SerialView(output, plot); this.#showSerial(); }
     detachSerial() { this.#serial?.dispose(); this.#serial = null; }
@@ -369,7 +412,7 @@ class Engine {
     /** What the analyser has recorded; the moments are in seconds, null is the beginning or the end. */
     signals(from, to) {
         const start = (from ?? 0) * 1e9, end = to === null ? this.#seen : to * 1e9;
-        return JSON.stringify({ time: this.#seen / 1e9, pins: Object.fromEntries([...this.#traces].filter(([, trace]) => trace.times.length).map(([pin, trace]) => [pin, signalOf(trace, start, end)])), buses: [...this.#buses.values()].map(decoder => ({ id: decoder.bus.id, kind: decoder.bus.kind, speed: decoder.speed, messages: messagesOf(decoder, start, end, address => this.#deviceAt(decoder.bus, address)) })) });
+        return JSON.stringify({ time: this.#seen / 1e9, pins: Object.fromEntries([...this.#traces].filter(([, trace]) => trace.times.length).map(([pin, trace]) => [pin, signalOf(trace, start, end)])), buses: [...this.#buses.values()].map(decoder => ({ id: decoder.bus.id, kind: decoder.bus.kind, speed: decoder.speed, messages: messagesOf(decoder, start, end, address => this.#deviceAt(decoder.bus, address), this.#traffic.get(decoder.bus.id)), ...this.#traffic.has(decoder.bus.id) ? { latest: tableOf(this.#traffic.get(decoder.bus.id), decoder.bus.format) } : {} })) });
     }
 
     /** Sends bytes to the serial port of any board. */
@@ -423,6 +466,7 @@ class Engine {
 
     async #take(files, partId) {
         const sources = files.filter(file => /\.(ino|h|hpp|cpp|c|S)$/.test(file.name)), [file] = files;
+        if (/\.dbc$/i.test(file.name)) { const id = this.#traffic.has(this.#shownBus) ? this.#shownBus : this.#traffic.keys().next().value; await (id ? this.#describe(file, id) : this.#send('DescriptionRefused', file.name)); return; }
         if (sources.length) { await this.#send('SketchChosen', sources.map(source => source.name), await Promise.all(sources.map(source => source.text())), partId); return; }
         if (/\.(hex|elf|bin)$/i.test(file.name)) await this.#send('FirmwareChosen', file.name, await toBase64(file), partId); else if (/\.(circuit|json)$/i.test(file.name)) await this.#send('ProjectRead', await file.text()); else await this.#send('FileRefused', file.name);
     }

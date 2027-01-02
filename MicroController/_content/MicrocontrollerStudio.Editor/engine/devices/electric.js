@@ -55,6 +55,27 @@ export class TransistorPart {
     }
 }
 
+/** The power transistor IRLZ44N: its channel opens with the voltage between G and S, without a current. Volts and ohms by its maker; 3.3 V open it well enough for a few amperes. */
+const CHANNEL = [[1.5, 1e6], [2, 2], [2.5, .3], [3, .07], [3.3, .05], [4, .035], [5, .025], [10, .022]], BREAKS = 55;
+export class PowerTransistor {
+    #ohms = 1e6; #kicks = false;
+    constructor(io) {
+        this.io = io; this.channel = io.branch('D', 'S'); this.body = io.diode('S', 'D', .8, .01);
+        // Above 55 volts the crystal itself lets the current of a cut winding go.
+        this.wall = io.diode('D', 'S', BREAKS, .05); for (const pin of ['G', 'S']) io.watch(pin, () => this.#look()); io.watch('D', () => { if (io.volts('D') - io.volts('S') > BREAKS) this.#kicks = true; });
+    }
+    start() { this.#look(); }
+    #look() {
+        const volts = this.io.volts('G') - this.io.volts('S'), last = CHANNEL.length - 1; let ohms = volts >= CHANNEL[last][0] ? CHANNEL[last][1] : 1e6;
+        for (let i = 1; i <= last; i++) { const [from, more] = CHANNEL[i - 1], [to, less] = CHANNEL[i]; if (volts >= from && volts < to) ohms = Math.exp(Math.log(more) + (Math.log(less) - Math.log(more)) * (volts - from) / (to - from)); }
+        if (Math.abs(ohms / this.#ohms - 1) > .02) { this.#ohms = ohms; this.io.set(this.channel, ohms >= 1e6 ? 0 : 1 / ohms); }
+    }
+    frame() {
+        const { current } = this.io.take(this.channel); if (Math.abs(current) > 47) this.io.warn('partCurrent', { value: Math.round(Math.abs(current) * 1000), most: 47000 }); if (this.#kicks) { this.#kicks = false; this.io.warn('kick', { value: BREAKS }); }
+        return { current, mode: this.#ohms < 1 ? 1 : 0 };
+    }
+}
+
 /** A potentiometer without names of a supply: a trimmer and a rheostat. */
 export class Trimmer {
     constructor(io, [low, middle, high] = ['1', '2', '3']) { this.io = io; this.low = io.resistor(low, middle, 1); this.high = io.resistor(middle, high, 1); this.change(); }

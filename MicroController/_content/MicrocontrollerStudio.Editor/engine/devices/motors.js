@@ -32,7 +32,7 @@ export class Gripper extends Servo {
 
 /** A motor with a permanent magnet. The winding keeps the current while a driver is off, so the speed follows the mean voltage. */
 export class Motor {
-    #position = 0; #speed = 0; #current = 0; #steps = 0;
+    #position = 0; #speed = 0; #current = 0; #steps = 0; #shaft = null; #share = 0;
     constructor(io, pins = ['1', '2']) {
         this.io = io; this.ohms = 4 + io.properties.nominal * 0.6; this.top = Number(io.properties.speed);
         this.branch = io.resistor(pins[0], pins[1], this.ohms);
@@ -46,7 +46,8 @@ export class Motor {
         this.#current = current;
         // A load takes a part of the force; a hand turns the shaft whatever the motor does, and the motor becomes a generator.
         const share0 = Math.abs(volts) / nominal - load / 100, target = hand || (Math.abs(volts) < 0.05 * nominal || share0 <= 0 ? 0 : Math.sign(volts) * share0 * speed);
-        if (isLocked) this.#speed = 0; else this.#speed += (target - this.#speed) * (1 - Math.exp(-seconds / (hand ? 0.02 : 0.12)));
+        if (this.#shaft !== null) { this.#speed = isLocked ? 0 : this.#shaft; this.#share = (volts - (share > .01 ? behind : 0)) / nominal - (this.#speed / speed) * .2; }
+        else if (isLocked) this.#speed = 0; else this.#speed += (target - this.#speed) * (1 - Math.exp(-seconds / (hand ? 0.02 : 0.12)));
         if (Math.abs(this.#speed) < speed * 1e-3) this.#speed = 0;
         io.set(branch, 1 / ohms, Math.round(this.#speed / speed * nominal * 0.8 * 50) / 50);
         const from = this.#position; this.#position += this.#speed / 60 * seconds;
@@ -62,6 +63,9 @@ export class Motor {
     #edge(step) { const phase = (step % 4 + 4) % 4, isOn = this.power.isOn; this.outputs[0].set(isOn ? phase === 1 || phase === 2 : null); this.outputs[1].set(isOn ? phase === 2 || phase === 3 : null); this.#steps = step; }
 
     start() { if (this.outputs) this.#edge(0); }
+
+    /** The shaft is in a mechanism that turns it so fast, in turns a minute; the answer is the part of the stall torque that the motor gives there. */
+    carry(speed) { this.#shaft = speed; return this.#share; }
 
     /** Turns a minute. */
     get speed() { return this.#speed; }
@@ -126,6 +130,16 @@ export class PairDriver extends TwinDriver {
     constructor(io) { super(io, { supply: 'IN+', ground: 'IN-', outputs: ['M1A', 'M1B', 'M2A', 'M2B'], inputs: ['D0', 'D1', 'D2', 'D3'], ohms: .12, limit: 7 }); this.power = io.power('IN+', 'IN-', 3, 14); this.regulator = io.branch('3V3', 'IN-'); }
     drive() { this.io.set(this.regulator, this.power.volts > 3.6 ? 5 : 0, 3.3); super.drive(); }
     decide() { const { D0, D1, D2, D3 } = this.levels; return [[D0, D1], [D2, D3]].flatMap(([a, b]) => a || b ? a && b ? [false, false] : [a, b] : [null, null]); }
+}
+
+/** The BTS7960 module (IBT-2): a half of a bridge for each wire of one large motor. A half follows its input while its enable is high; the pins IS give a small copy of the current of the upper transistors, 1/8500, on a resistor of 1 k. */
+export class PowerDriver extends TwinDriver {
+    constructor(io) {
+        super(io, { supply: 'B+', ground: 'GND', outputs: ['M+', 'M-'], inputs: ['RPWM', 'LPWM', 'R_EN', 'L_EN'], ohms: .03, limit: 30 }); this.power = io.power('B+', 'GND', 5.5, 27.5); this.logic = io.power('VCC', 'GND', 3, 5.5);
+        this.copies = ['R_IS', 'L_IS'].map(pin => ({ branch: io.resistor(pin, 'GND', 1000), shown: 0 })); if (io.isWired('R_IS') || io.isWired('L_IS')) io.every(1e6, () => this.#copy());
+    }
+    #copy() { this.halves.forEach((half, i) => { const volts = half.level ? Math.min(4.5, Math.round(Math.max(0, -half.branch.current) / 8.5 * 200) / 200) : 0, copy = this.copies[i]; if (volts !== copy.shown) { copy.shown = volts; this.io.set(copy.branch, 1 / 1000, volts); } }); }
+    decide() { const { RPWM, LPWM, R_EN, L_EN } = this.levels, isOn = this.logic.isOn; return [isOn && R_EN ? RPWM : null, isOn && L_EN ? LPWM : null]; }
 }
 
 export class Battery {

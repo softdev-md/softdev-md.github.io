@@ -3,10 +3,10 @@ import { format, list } from './fat.js';
 import { filesOf } from './files.js';
 
 /** The common part: a device hears the bus while its pin CS is low. */
-class SpiDevice {
+export class SpiDevice {
     #isChosen = false;
-    constructor(io, { select = 'CS', clock = 'SCK', data = 'MOSI', answer = 'MISO' } = {}) {
-        this.io = io; this.select = select; this.power = io.power('VCC', 'GND', 3);
+    constructor(io, { select = 'CS', clock = 'SCK', data = 'MOSI', answer = 'MISO', least = 3, most } = {}) {
+        this.io = io; this.select = select; this.power = io.power('VCC', 'GND', least, most);
         io.onSpi(this, { select, clock, data, answer });
         io.watch(select, () => { const isChosen = this.isSelected; if (isChosen !== this.#isChosen) { this.#isChosen = isChosen; if (!isChosen) this.end(); } });
     }

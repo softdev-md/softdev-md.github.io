@@ -74,7 +74,7 @@ export class MotionTracker extends BusDevice {
     #measure() {
         const { registers } = this, { properties, world, walker } = this.io, felt = world?.motion;
         if (registers[0x6b] & 64) return;
-        const p = walker ? { ...properties, ...feltBy(walker) } : felt ? { ...properties, accelerationX: properties.accelerationX + felt.forward, accelerationY: properties.accelerationY + felt.left, rotationZ: properties.rotationZ + felt.turn } : properties;
+        const p = walker ? { ...properties, ...feltBy(walker, this.io.part.id) } : felt ? { ...properties, accelerationX: properties.accelerationX + felt.forward, accelerationY: properties.accelerationY + felt.left, rotationZ: properties.rotationZ + felt.turn } : properties;
         const put = (at, value) => { const whole = Math.max(-32768, Math.min(32767, Math.round(value))); registers[at] = whole >> 8 & 255; registers[at + 1] = whole & 255; };
         const force = 16384 >> (registers[0x1c] >> 3 & 3), turn = 131 / 2 ** (registers[0x1b] >> 3 & 3);
         ['X', 'Y', 'Z'].forEach((axis, i) => { put(0x3b + i * 2, p[`acceleration${axis}`] * force); put(0x43 + i * 2, p[`rotation${axis}`] * turn); });

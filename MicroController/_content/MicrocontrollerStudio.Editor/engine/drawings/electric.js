@@ -68,6 +68,10 @@ export const electric = {
     },
     diode(pen, d, p, s) { axis(pen, 60); const isGlass = p.model === '1N4148', color = isGlass ? '#d0702f' : '#26282d'; pen.shadow(14, 3, 32, 14, 2.5); pen.box(14, 3, 32, 14, 2.5, pen.fade(0, 3, 0, 17, darker(color, .1), [.22, paler(color, isGlass ? .6 : .38)], [.5, color], darker(color, .5)), '#050506', .9); pen.box(37.5, 3.4, 4.8, 13.2, 0, isGlass ? '#17181b' : sheen(pen, 37, 3, 5, 14)); pen.text(p.model, 30, -5, 6.5, beside('#b9bdc6')); const mark = s?.current > 1e-4 ? '#8dff9e' : '#c3c8d0'; pen.path('M20 7.4V12.6L26 10ZM27 7.4V12.6', mark, mark, .8); },
     bc547: small('BC547'), bc557: small('BC557'), bd139: large('BD139'), bd140: large('BD140'),
+    irlz44n(pen, d, p, s) {
+        legs(pen, d, 46); pen.shadow(4, 0, 32, 46, 2); metal(pen, 5, 0, 30, 20, 2); pen.dot(20, 9, 4.4, '#0b0c0e', '#6e747e', .7); pen.box(4, 17, 32, 30, 2, pen.fade(4, 17, 30, 47, '#44474e', '#26282d', '#121316'), '#050506', 1); pen.text('IRLZ44N', 20, 28, 6.6, '#dfe3ea', { font: MONO, weight: 600 });
+        d.pins.forEach(pin => pen.text(pin.name, pin.x, 40.4, 5.5, '#c3c8d0')); pen.glow(20, 25, 28, '#4cf07a', s?.mode ? .35 : 0);
+    },
     trimmer(pen, d, p) { legs(pen, d, 30); plastic(pen, 2, 4, 36, 30, 1.6, '#2b6bd6'); pen.path('M3 20.6H37', null, '#00000040', .7); pen.dot(10, 13, 7, '#173f87'); const turn = p.value / 100 * 25 * 360; screw(pen, 10, 13, 5.8, 180 + turn); pen.dot(10, 13, 5.8, '#d9b65a66'); pen.text(ohms(p.resistance), 27, 13, 5.2, '#fff', { weight: 700 }); pen.text(`${+p.value.toFixed(1)}%`, 20, 27, 6.5, '#e6efff', { weight: 600 }); },
     rheostat(pen, d, p) {
         for (const pin of d.pins) metal(pen, pin.x - 2.4, 42, 4.8, 18, .8, true); for (const x of [2, 110]) plastic(pen, x, 3, 8, 42, 1.6, '#33363d', '#08090a'); pen.shadow(8, 18, 104, 24, 4); pen.box(8, 18, 104, 24, 3, pen.fade(0, 18, 0, 42, '#a77a4f', '#7a4b28', '#3f2410'), '#2b180a', .8); for (let x = 11.5; x < 110; x += 2.9) pen.path(`M${x} 18.8V41.2`, null, pen.fade(0, 18, 0, 42, '#f3cfa4', '#c98a55', '#6e4220'), 1.9);

@@ -74,6 +74,9 @@ export class BusServo {
     change() { }
     get speed() { return this.memory[33] === 1 ? this.#speed / COUNT * 60 : 0; }
     get angle() { return this.#place * 360 / COUNT; }
+    /** The angle in the middle of its way, where a hobby servo has 90 degrees. */
+    get middle() { return 180; }
+    get isHeld() { return this.power.isOn && this.memory[40] === 1; }
     frame() { return { angle: this.angle, id: this.memory[5], isHeld: this.power.isOn && this.memory[40] === 1, speed: this.#speed / COUNT * 60 }; }
 }
 

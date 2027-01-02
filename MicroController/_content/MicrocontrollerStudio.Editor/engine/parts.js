@@ -1,9 +1,14 @@
 // How the parts look. A drawing gets the canvas in the units of the part, its properties and what the simulation says about it.
 import { boards } from './drawings/boards.js';
+import { brushless } from './drawings/brushless.js';
 import { controls, drivers, pixel } from './drawings/controls.js';
 import { electric, logicChip } from './drawings/electric.js';
 import { DIALS, GROUND, KEYS, instruments, plank, sockets } from './drawings/instruments.js';
+import { chassis } from './drawings/chassis.js';
+import { go2 } from './drawings/go2.js';
+import { hydraulics } from './drawings/hydraulics.js';
 import { servoDrivers } from './drawings/servo-driver.js';
+import { vehicle } from './drawings/vehicle.js';
 import { bits, cable, chip, darker, hole, holes, knob, lamp, leg, metal, module, paler, plastic, quartz, regulator, round, scale, screw, screws, shaft, sheen, spikes, twoLegs, wheel } from './drawings/material.js';
 import { LIGHTS, METAL, MONO, Pen, labels, mix, ohms } from './drawings/pen.js';
 import { quantity } from './units.js';
@@ -31,7 +36,7 @@ const STRIP = { type: 'strip', width: 21, height: 70, pins: [] }, DRIVER = { typ
 const piece = (pen, d, x, y, color) => { pen.c.save(); pen.c.translate(x, y); module(pen, d, color, 2); pen.c.restore(); };
 
 const drawings = {
-    ...boards, ...electric, ...controls, ...drivers, ...servoDrivers, ...instruments,
+    ...boards, ...electric, ...controls, ...drivers, ...servoDrivers, ...go2, ...brushless, ...vehicle, ...chassis, ...hydraulics, ...instruments,
     battery(pen, d, p) {
         for (const [y, color] of [[20, '#e8433a'], [40, '#3d4048']]) cable(pen, `M108 ${y}H119`, color); pen.shadow(0, 3, 110, 54, 6, 2.4); pen.box(0, 3, 110, 54, 5, pen.fade(0, 3, 0, 57, '#1b1c20', [.12, '#6b6f79'], [.3, '#33363d'], [.8, '#1d1f23'], '#08090a'), '#050506', 1); pen.box(0, 3, 30, 54, [5, 0, 0, 5], pen.fade(0, 3, 0, 57, '#9c6e14', [.12, '#ffe9a8'], [.3, '#e3ae37'], [.8, '#b07d17'], '#6e4b08')); pen.box(105, 3, 5, 54, [0, 5, 5, 0], sheen(pen, 105, 3, 5, 54));
         pen.text(quantity(+p.voltage.toFixed(1), 'V'), 64, 31, 16, '#fff', { weight: 800 }); pen.text('+', 97, 20, 12, '#ff8a82', { weight: 700 }); pen.text('−', 97, 40, 12, '#dfe3ea', { weight: 700 });
@@ -222,6 +227,8 @@ const keypadKey = i => [22 + (i & 3) * 32, 24 + (i >> 2) * 36], remoteKey = i =>
 export function keyOf(part, key, code) {
     const at = names => names.findIndex(name => name === key.toUpperCase() || name === code.toUpperCase() && /[A-Z]/.test(name));
     if (part.type === 'keypad' || part.type === 'ir-remote') { if (!part.properties.fromKeyboard) return null; const place = part.type === 'keypad' ? at(KEYPAD) : REMOTE_CODES.includes(key) ? REMOTE_CODES.indexOf(key) : at(REMOTE); return place < 0 ? null : `key:${place}`; }
+    if (part.type === 'can-joystick') return ({ WASD: { W: 'up', A: 'left', S: 'down', D: 'right' }, arrows: { ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right' } }[part.properties.stickKeys] ?? {})[part.properties.stickKeys === 'arrows' ? key : code] ?? null;
+    if (part.type === 'steering') return part.properties.hasArrows ? { ArrowLeft: 'left', ArrowRight: 'right' }[key] ?? null : null;
     const own = part.properties.key; return own && (own.toLowerCase() === key.toLowerCase() || own.toUpperCase() === code.toUpperCase()) ? 'pressed' : null;
 }
 
@@ -289,9 +296,18 @@ export function controlAt(part, x, y) {
         case 'trimmer': return near(10, 13, 8) ? 'dial:10,13,value,0,100' : null;
         case 'rheostat': return y < 28 ? 'slide:14,92,value,0,100' : null;
         case 'bench-supply': return near(160, 26, 16) ? 'dial:160,26,voltage,0,30' : near(160, 66, 16) ? 'dial:160,66,limit,0,5' : x >= 82 && x <= 120 && y >= 78 && y <= 100 ? 'toggle:isOn' : null;
+        case 'ignition-switch': return near(40, 46, 34) ? x > 56 ? 'press' : `choose:ignition:${x < 27 ? 'off' : 'on'}` : null;
+        case 'fuse': return y < 32 ? 'press' : null;
+        case 'brake-pedal': return x < 66 && y > 30 ? 'press' : null;
+        case 'auto-gearbox': { const i = Math.round((x - 84) / 19); return y > 56 && y < 78 && i >= 0 && i < 4 ? `choose:lever:${'PRND'[i]}` : null; }
+        case 'column-switch': return near(100, 36, 13) ? 'toggle:hazard' : null;
+        case 'door-lock': return near(92, 50, 26) ? 'toggle:isOpen' : null;
+        case 'pedal': return x > 40 && y < 100 ? 'slide:50,110,value,0,100' : null;
+        case 'obd-socket': return !part.properties.hasScanner ? near(100, 65, 50) ? 'toggle:hasScanner' : null : near(43, 52, 11) ? 'key:0' : near(43, 78, 11) ? 'key:1' : null;
         case 'slide-switch': return x > 6 && x < 54 && y > 4 && y < 30 ? 'switch' : null;
         case 'potentiometer': return near(30, 30, 24) ? 'knob' : null;
         case 'joystick': return near(50, 48, 37) ? 'stick' : null;
+        case 'can-joystick': { const i = [2, 3, 4].find(i => near(i * 30 - 30, 126, 11)); return near(60, 58, 42) ? 'stick' : i ? `key:${i}` : null; }
         case 'keypad': return keyAt(KEYPAD, keypadKey, 16);
         case 'ir-remote': return keyAt(REMOTE, remoteKey, 12);
         case 'pir': return near(50, 42, 31) ? 'motion' : null;

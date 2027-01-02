@@ -6,7 +6,7 @@ class Pen {
     constructor(simulation, high) { this.simulation = simulation; this.high = high; }
     /** Whether an analyser looks at one of the nets. */
     isWanted(...nets) { return nets.some(net => net !== null && this.simulation.isProbed(net)); }
-    put(net, time, isHigh) { if (net === null) return; let points = this.#lines.get(net); if (!points) this.#lines.set(net, points = []); points.push(time, isHigh ? this.high : 0); }
+    put(net, time, isHigh, volts = isHigh ? this.high : 0) { if (net === null) return; let points = this.#lines.get(net); if (!points) this.#lines.set(net, points = []); points.push(time, volts); }
     end() { this.simulation.draw(this.#lines); }
 }
 
@@ -17,6 +17,22 @@ export function drawSerial(simulation, net, high, { start, bit, byte }) {
     pen.put(net, start - bit, true); pen.put(net, start, false);
     for (let i = 0; i < 8; i++) pen.put(net, start + (i + 1) * bit, byte >> i & 1);
     pen.put(net, start + 9 * bit, true); pen.end();
+}
+
+/** The volts of the two wires of a CAN at rest and with a dominant bit. */
+const CAN = { high: [3, 2.3], low: [1, 2.3] };
+
+/**
+ * Draws a frame of a CAN: the bits of its sender, what everybody hears, and the two wires.
+ * @param place { high, low, sends, hears } The nets of the sender. @param others The same for the other nodes; those with `answers` pull the bit `ack` down.
+ */
+export function drawCan(simulation, place, others, { start, bit, bits, ack, isBroken }) {
+    const nets = [place, ...others].flatMap(({ high, low, sends, hears }) => [high, low, sends, hears]), pen = new Pen(simulation, 3.3); if (!pen.isWanted(...nets)) return;
+    // Six equal bits tell everybody about an error.
+    const all = isBroken ? [...bits, 0, 0, 0, 0, 0, 0, 1] : bits, draw = (net, levelOf, volts) => { if (net === null || !pen.isWanted(net)) return; let last = null; for (let i = 0; i < all.length; i++) { const level = levelOf(i); if (level !== last) pen.put(net, start + i * bit, level, volts?.[level]); last = level; } pen.put(net, start + all.length * bit, 1, volts?.[1]); };
+    const heard = i => i === ack ? 0 : all[i], drawn = new Set(), once = (net, ...rest) => { if (!drawn.has(net)) { drawn.add(net); draw(net, ...rest); } };
+    once(place.sends, i => all[i]); once(place.high, heard, CAN.high); once(place.low, heard, CAN.low); once(place.hears, heard);
+    for (const other of others) { once(other.hears, heard); once(other.sends, i => i === ack && other.answers ? 0 : 1); } pen.end();
 }
 
 /** Draws the level that the clock of the SPI has between the bytes. */

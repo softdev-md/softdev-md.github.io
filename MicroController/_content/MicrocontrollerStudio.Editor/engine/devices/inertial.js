@@ -57,7 +57,7 @@ export class NineAxes extends BusDevice {
 
     #measure() {
         const [zero, , two] = this.banks, { properties, world, walker } = this.io, felt = world?.motion; if (this.#isAsleep) return;
-        const p = walker ? { ...properties, ...feltBy(walker) } : felt ? { ...properties, accelerationX: properties.accelerationX + felt.forward, accelerationY: properties.accelerationY + felt.left, rotationZ: properties.rotationZ + felt.turn } : properties, force = 16384 >> (two[0x14] >> 1 & 3), turn = 131 / 2 ** (two[0x01] >> 1 & 3);
+        const p = walker ? { ...properties, ...feltBy(walker, this.io.part.id) } : felt ? { ...properties, accelerationX: properties.accelerationX + felt.forward, accelerationY: properties.accelerationY + felt.left, rotationZ: properties.rotationZ + felt.turn } : properties, force = 16384 >> (two[0x14] >> 1 & 3), turn = 131 / 2 ** (two[0x01] >> 1 & 3);
         ['X', 'Y', 'Z'].forEach((axis, i) => { put(zero, 0x2d + i * 2, p[`acceleration${axis}`] * force); put(zero, 0x33 + i * 2, p[`rotation${axis}`] * turn); });
         put(zero, 0x39, (p.temperature - 21) * 333.87); zero[0x1a] |= 1;
     }

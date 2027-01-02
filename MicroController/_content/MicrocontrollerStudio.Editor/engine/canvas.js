@@ -264,7 +264,7 @@ export class Canvas {
         if (this.#frame) { const box = this.#frame; c.fillStyle = colors.chosen + '22'; c.strokeStyle = colors.chosen; c.lineWidth = 1 / scale; c.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top); c.strokeRect(box.left, box.top, box.right - box.left, box.bottom - box.top); }
         c.setTransform(ratio, 0, 0, ratio, 0, 0);
         if (hover?.kind === 'pin' && this.#at) this.#hint(c, hover.pin);
-        if (hover?.kind === 'wire' && this.#at && this.host.isStarted()) { const flow = scene.flows.get(hover.wire.id); if (flow) this.#note(c, `${ampere(Math.abs(flow.current))}   ${quantity(Math.abs(scene.volts[hover.wire.from] ?? 0).toFixed(2), 'V')}`); }
+        if (hover?.kind === 'wire' && this.#at && this.host.isStarted()) { const flow = scene.flows.get(hover.wire.id); if (flow) this.#note(c, scene.isOil(hover.wire.from) ? `${quantity(Math.abs(flow.current).toFixed(1), 'L/min')}   ${quantity((scene.volts[hover.wire.from] ?? 0).toFixed(0), 'bar')}` : `${ampere(Math.abs(flow.current))}   ${quantity(Math.abs(scene.volts[hover.wire.from] ?? 0).toFixed(2), 'V')}`); }
     }
 
     #grid(c, left, top, right, bottom) {
@@ -292,7 +292,7 @@ export class Canvas {
 
     #hint(c, pin) {
         const { scene } = this.host, dot = pin.indexOf('.'), part = scene.parts.get(pin.slice(0, dot)), volts = this.host.isStarted() ? scene.volts[pin] : undefined;
-        this.#note(c, `${part.label} · ${pin.slice(dot + 1)}${volts === undefined ? '' : `   ${quantity(volts.toFixed(2), 'V')}`}`);
+        this.#note(c, `${part.label} · ${pin.slice(dot + 1)}${volts === undefined ? '' : `   ${scene.isOil(pin) ? quantity(volts.toFixed(volts < 10 ? 1 : 0), 'bar') : quantity(volts.toFixed(2), 'V')}`}`);
     }
 
     /** Writes a few words beside the mouse. */
